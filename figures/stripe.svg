@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="239" viewBox="0 0 1080 239" lang="zh-CN" role="img">
+<title>图 5 · B 的读请求超时，另一笔 A + D 写请求也受阻</title>
+<rect x="0" y="0" width="1080" height="239" rx="16" fill="#F4F8FA" stroke="#F4F8FA" stroke-width="1.7"/>
+<text x="26" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#12685F" text-anchor="start">图 05</text>
+<text x="106" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="start">B 的读请求超时，另一笔 A + D 写请求也受阻</text>
+<rect x="23" y="101" width="199" height="83" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="122.5" y="137.5" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#134E78" text-anchor="middle">阵列写请求</text>
+<text x="122.5" y="165.5" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#134E78" text-anchor="middle">数据与校验</text>
+<path d="M222 143 L254 143 L254 98 L286 98" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M286 98 L275.0 92.0 L275.0 104.0 Z" fill="#466375"/>
+<rect x="290" y="63" width="164" height="70" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="372.0" y="106.28" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="middle">A  写数据</text>
+<path d="M454 98 L509 98" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M509 98 L498.0 92.0 L498.0 104.0 Z" fill="#466375"/>
+<path d="M222 143 L254 143 L254 190 L286 190" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M286 190 L275.0 184.0 L275.0 196.0 Z" fill="#466375"/>
+<rect x="290" y="155" width="164" height="70" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="372.0" y="198.28" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="middle">D  写校验</text>
+<path d="M454 190 L509 190" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M509 190 L498.0 184.0 L498.0 196.0 Z" fill="#466375"/>
+<rect x="512" y="63" width="252" height="162" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="638.0" y="139.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#7C4B08" text-anchor="middle">共享队列停发</text>
+<text x="638.0" y="167.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#7C4B08" text-anchor="middle">两条新命令均等待</text>
+<path d="M765 143 L818 143" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M818 143 L807.0 137.0 L807.0 149.0 Z" fill="#466375"/>
+<rect x="822" y="101" width="235" height="83" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="939.5" y="137.5" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#9C3821" text-anchor="middle">条带无法完成</text>
+<text x="939.5" y="165.5" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#9C3821" text-anchor="middle">上层仍在等待</text>
+</svg>

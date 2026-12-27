@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="236" viewBox="0 0 1080 236" lang="zh-CN" role="img">
+<title>图 3 · 两条独立的复位触发路径</title>
+<rect x="0" y="0" width="1080" height="236" rx="16" fill="#F4F8FA" stroke="#F4F8FA" stroke-width="1.7"/>
+<text x="26" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#12685F" text-anchor="start">图 03</text>
+<text x="106" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="start">两条独立的复位触发路径</text>
+<rect x="24" y="99" width="196" height="84" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="122.0" y="136.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#9C3821" text-anchor="middle">B 盘 QC 超时</text>
+<text x="122.0" y="164.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#9C3821" text-anchor="middle">仍为 ACTIVE</text>
+<path d="M220 141 L263 141 L263 98 L308 98" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M308 98 L297.0 92.0 L297.0 104.0 Z" fill="#466375"/>
+<rect x="312" y="62" width="414" height="72" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="519.0" y="93.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#7C4B08" text-anchor="middle">共享端口冻结</text>
+<text x="519.0" y="121.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="19" font-weight="400" fill="#7C4B08" text-anchor="middle">所有被分析的链路看到 FROZEN</text>
+<path d="M726 98 L759 98 L759 141 L813 141" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M813 141 L802.0 135.0 L802.0 147.0 Z" fill="#466375"/>
+<path d="M220 141 L263 141 L263 187 L308 187" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M308 187 L297.0 181.0 L297.0 193.0 Z" fill="#466375"/>
+<rect x="312" y="151" width="414" height="72" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="519.0" y="182.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#134E78" text-anchor="middle">下行超时向上传递</text>
+<text x="519.0" y="210.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="19" font-weight="400" fill="#134E78" text-anchor="middle">上行收到 AC_ERR_TIMEOUT</text>
+<path d="M726 187 L759 187 L759 141 L813 141" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M813 141 L802.0 135.0 L802.0 147.0 Z" fill="#466375"/>
+<rect x="818" y="99" width="239" height="84" rx="11" fill="#163B55" stroke="#163B55" stroke-width="1.7"/>
+<text x="937.5" y="136.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#FFFFFF" text-anchor="middle">上行请求复位</text>
+<text x="937.5" y="164.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#D4EAF5" text-anchor="middle">ATA_EH_RESET</text>
+</svg>

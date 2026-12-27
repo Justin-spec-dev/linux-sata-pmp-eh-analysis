@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="329" viewBox="0 0 1080 329" lang="zh-CN" role="img">
+<title>图 6 · 同一故障，三种处理方式的首次恢复范围</title>
+<rect x="0" y="0" width="1080" height="329" rx="16" fill="#F4F8FA" stroke="#F4F8FA" stroke-width="1.7"/>
+<text x="26" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#12685F" text-anchor="start">图 06</text>
+<text x="106" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="start">同一故障，三种处理方式的首次恢复范围</text>
+<text x="140" y="83" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#466375" text-anchor="middle">路径</text>
+<text x="365" y="83" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#466375" text-anchor="middle">上行 .15</text>
+<text x="522" y="83" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#466375" text-anchor="middle">A · .00</text>
+<text x="679" y="83" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#466375" text-anchor="middle">B · .01</text>
+<text x="836" y="83" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#466375" text-anchor="middle">C · .02</text>
+<text x="993" y="83" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#466375" text-anchor="middle">D · .03</text>
+<rect x="22" y="99" width="244" height="50" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="144.0" y="131.92" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#122E43" text-anchor="middle">原版常见路径</text>
+<rect x="295" y="99" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="364.5" y="131.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="452" y="99" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="521.5" y="131.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="609" y="99" width="139" height="50" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="678.5" y="131.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#9C3821" text-anchor="middle">复位</text>
+<rect x="766" y="99" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="835.5" y="131.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="923" y="99" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="992.5" y="131.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="22" y="160" width="244" height="50" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="144.0" y="192.92" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#122E43" text-anchor="middle">仅限制重试</text>
+<rect x="295" y="160" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="364.5" y="192.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="452" y="160" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="521.5" y="192.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="609" y="160" width="139" height="50" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="678.5" y="192.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#9C3821" text-anchor="middle">复位</text>
+<rect x="766" y="160" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="835.5" y="192.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="923" y="160" width="139" height="50" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="992.5" y="192.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#7C4B08" text-anchor="middle">复位</text>
+<rect x="22" y="221" width="244" height="50" rx="11" fill="#163B55" stroke="#163B55" stroke-width="1.7"/>
+<text x="144.0" y="253.92" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">局部恢复成功</text>
+<rect x="295" y="221" width="139" height="50" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="364.5" y="253.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#075E54" text-anchor="middle">保留</text>
+<rect x="452" y="221" width="139" height="50" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="521.5" y="253.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#075E54" text-anchor="middle">只等待</text>
+<rect x="609" y="221" width="139" height="50" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="678.5" y="253.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#9C3821" text-anchor="middle">复位</text>
+<rect x="766" y="221" width="139" height="50" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="835.5" y="253.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#075E54" text-anchor="middle">只等待</text>
+<rect x="923" y="221" width="139" height="50" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="992.5" y="253.56" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#075E54" text-anchor="middle">只等待</text>
+<text x="23" y="306" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#466375" text-anchor="start">假设 A、C、D 无额外异常且全部在线。“只等待”表示不复位该链路，仍需等 SCSI EH 退出。</text>
+</svg>

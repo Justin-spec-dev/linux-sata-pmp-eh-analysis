@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="218" viewBox="0 0 1080 218" lang="zh-CN" role="img">
+<title>图 9 · 同一次故障，分别记录三段时间</title>
+<rect x="0" y="0" width="1080" height="218" rx="16" fill="#F4F8FA" stroke="#F4F8FA" stroke-width="1.7"/>
+<text x="26" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#12685F" text-anchor="start">图 09</text>
+<text x="106" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="start">同一次故障，分别记录三段时间</text>
+<text x="25" y="89" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#122E43" text-anchor="start">业务端</text>
+<rect x="175" y="60" width="882" height="41" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="616.0" y="87.7" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#134E78" text-anchor="middle">请求提交 → 应用获得结果</text>
+<text x="25" y="140" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#122E43" text-anchor="start">SCSI 层</text>
+<rect x="339" y="111" width="645" height="41" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="661.5" y="138.7" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#7C4B08" text-anchor="middle">主机进入恢复 → 恢复派发</text>
+<text x="25" y="191" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#122E43" text-anchor="start">ATA 层</text>
+<rect x="501" y="162" width="422" height="41" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="712.0" y="189.7" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#9C3821" text-anchor="middle">冻结 → 解冻</text>
+</svg>

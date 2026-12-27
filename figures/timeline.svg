@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="329" viewBox="0 0 1080 329" lang="zh-CN" role="img">
+<title>图 2 · B 的请求到期后，A 的新请求何时能再次派发？</title>
+<rect x="0" y="0" width="1080" height="329" rx="16" fill="#F4F8FA" stroke="#F4F8FA" stroke-width="1.7"/>
+<text x="26" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#12685F" text-anchor="start">图 02</text>
+<text x="106" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="start">B 的请求到期后，A 的新请求何时能再次派发？</text>
+<text x="180" y="84" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#466375" text-anchor="middle">B 到期</text>
+<path d="M180 94 L180 280" stroke="#A0B7C3" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7"/>
+<text x="370" y="84" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#466375" text-anchor="middle">SCSI 接管</text>
+<path d="M370 94 L370 280" stroke="#A0B7C3" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7"/>
+<text x="555" y="84" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#466375" text-anchor="middle">ATA 冻结</text>
+<path d="M555 94 L555 280" stroke="#A0B7C3" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7"/>
+<text x="811" y="84" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#466375" text-anchor="middle">上行解冻</text>
+<path d="M811 94 L811 280" stroke="#A0B7C3" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7"/>
+<text x="962" y="84" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#466375" text-anchor="middle">EH 退出</text>
+<path d="M962 94 L962 280" stroke="#A0B7C3" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 7"/>
+<text x="26" y="142" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#122E43" text-anchor="start">普通派发</text>
+<text x="26" y="204" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#122E43" text-anchor="start">ATA 端口</text>
+<text x="26" y="266" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#122E43" text-anchor="start">恢复工作</text>
+<rect x="141" y="111" width="225" height="46" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="253.5" y="141.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#075E54" text-anchor="middle">允许派发</text>
+<rect x="372" y="111" width="586" height="46" rx="11" fill="#FFF2D9" stroke="#E5B865" stroke-width="1.7"/>
+<text x="665.0" y="141.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#7C4B08" text-anchor="middle">共享主机停发新请求</text>
+<rect x="964" y="111" width="96" height="46" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="1012.0" y="141.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#075E54" text-anchor="middle">恢复</text>
+<rect x="141" y="173" width="410" height="46" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="346.0" y="203.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#122E43" text-anchor="middle">未因本次超时冻结</text>
+<rect x="557" y="173" width="250" height="46" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<text x="682.0" y="203.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#9C3821" text-anchor="middle">冻结 · 屏蔽中断</text>
+<rect x="813" y="173" width="247" height="46" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="936.5" y="203.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#134E78" text-anchor="middle">允许内部命令</text>
+<rect x="141" y="235" width="225" height="46" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="253.5" y="265.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#122E43" text-anchor="middle">中止尝试等</text>
+<rect x="372" y="235" width="179" height="46" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="461.5" y="265.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#134E78" text-anchor="middle">等在途命令</text>
+<rect x="557" y="235" width="250" height="46" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="682.0" y="265.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#134E78" text-anchor="middle">分析并恢复上行</text>
+<rect x="813" y="235" width="145" height="46" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="885.5" y="265.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#134E78" text-anchor="middle">恢复下行</text>
+<rect x="964" y="235" width="96" height="46" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<text x="1012.0" y="265.2" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="700" fill="#075E54" text-anchor="middle">重启</text>
+<text x="26" y="310" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#466375" text-anchor="start">示意时间轴，宽度不代表实测用时。解冻 ATA 端口后，SCSI 仍可能处于恢复状态。</text>
+</svg>

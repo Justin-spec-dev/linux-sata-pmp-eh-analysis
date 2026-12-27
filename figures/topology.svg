@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="390" viewBox="0 0 1080 390" lang="zh-CN" role="img">
+<title>图 1 · 四块磁盘共享一条上行链路</title>
+<rect x="0" y="0" width="1080" height="390" rx="16" fill="#F4F8FA" stroke="#F4F8FA" stroke-width="1.7"/>
+<text x="26" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#12685F" text-anchor="start">图 01</text>
+<text x="106" y="38" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#122E43" text-anchor="start">四块磁盘共享一条上行链路</text>
+<rect x="26" y="71" width="279" height="72" rx="11" fill="#163B55" stroke="#163B55" stroke-width="1.7"/>
+<text x="165.5" y="102.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="23" font-weight="700" fill="#FFFFFF" text-anchor="middle">Linux MD 阵列</text>
+<text x="165.5" y="130.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#D4EAF5" text-anchor="middle">示例：四盘 RAID5</text>
+<path d="M165 143 L165 180" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M165 180 L171.0 169.0 L159.0 169.0 Z" fill="#466375"/>
+<rect x="26" y="184" width="279" height="137" rx="11" fill="#E5F0FA" stroke="#98BAD7" stroke-width="1.7"/>
+<text x="165.5" y="247.5" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" fill="#134E78" text-anchor="middle">SCSI Host</text>
+<text x="165.5" y="275.5" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#134E78" text-anchor="middle">共用派发与恢复状态</text>
+<path d="M305 252 L361 252" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M361 252 L350.0 246.0 L350.0 258.0 Z" fill="#466375"/>
+<rect x="365" y="195" width="168" height="114" rx="11" fill="#FFFFFF" stroke="#C8DAE2" stroke-width="1.7"/>
+<text x="449.0" y="247.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="25" font-weight="700" fill="#122E43" text-anchor="middle">AHCI</text>
+<text x="449.0" y="275.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#122E43" text-anchor="middle">端口 ata1</text>
+<path d="M533 252 L623 252" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M623 252 L612.0 246.0 L612.0 258.0 Z" fill="#466375"/>
+<text x="578" y="210" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#466375" text-anchor="middle">上行</text>
+<text x="578" y="235" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="700" fill="#466375" text-anchor="middle">.15</text>
+<rect x="625" y="195" width="135" height="114" rx="11" fill="#163B55" stroke="#163B55" stroke-width="1.7"/>
+<text x="692.5" y="247.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">PMP</text>
+<text x="692.5" y="275.0" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#D4EAF5" text-anchor="middle">一分四</text>
+<path d="M760 252 L794 252" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M794 99 L794 330" stroke="#466375" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M794 99 L824 99" stroke="#075E54" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M824 99 L813.0 93.0 L813.0 105.0 Z" fill="#075E54"/>
+<rect x="827" y="64" width="228" height="69" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<rect x="844" y="69.5" width="46" height="58" rx="7" fill="none" stroke="#075E54" stroke-width="2.7"/>
+<circle cx="867" cy="90.5" r="12" fill="none" stroke="#075E54" stroke-width="2.8"/>
+<path d="M868 90.5 L878 104.5" stroke="#075E54" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M854 116.5 L869 116.5" stroke="#075E54" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="906" y="93" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#075E54" text-anchor="start">盘 A  ·  .00</text>
+<text x="906" y="120" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#075E54" text-anchor="start">无原始错误</text>
+<path d="M794 176 L824 176" stroke="#9C3821" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M824 176 L813.0 170.0 L813.0 182.0 Z" fill="#9C3821"/>
+<rect x="827" y="141" width="228" height="69" rx="11" fill="#FDEAE4" stroke="#EA9D85" stroke-width="1.7"/>
+<rect x="844" y="146.5" width="46" height="58" rx="7" fill="none" stroke="#9C3821" stroke-width="2.7"/>
+<circle cx="867" cy="167.5" r="12" fill="none" stroke="#9C3821" stroke-width="2.8"/>
+<path d="M868 167.5 L878 181.5" stroke="#9C3821" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M854 193.5 L869 193.5" stroke="#9C3821" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="906" y="170" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#9C3821" text-anchor="start">盘 B  ·  .01</text>
+<text x="906" y="197" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#9C3821" text-anchor="start">原始命令超时</text>
+<path d="M794 253 L824 253" stroke="#075E54" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M824 253 L813.0 247.0 L813.0 259.0 Z" fill="#075E54"/>
+<rect x="827" y="218" width="228" height="69" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<rect x="844" y="223.5" width="46" height="58" rx="7" fill="none" stroke="#075E54" stroke-width="2.7"/>
+<circle cx="867" cy="244.5" r="12" fill="none" stroke="#075E54" stroke-width="2.8"/>
+<path d="M868 244.5 L878 258.5" stroke="#075E54" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M854 270.5 L869 270.5" stroke="#075E54" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="906" y="247" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#075E54" text-anchor="start">盘 C  ·  .02</text>
+<text x="906" y="274" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#075E54" text-anchor="start">无原始错误</text>
+<path d="M794 330 L824 330" stroke="#075E54" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M824 330 L813.0 324.0 L813.0 336.0 Z" fill="#075E54"/>
+<rect x="827" y="295" width="228" height="69" rx="11" fill="#E1F4ED" stroke="#87CABB" stroke-width="1.7"/>
+<rect x="844" y="300.5" width="46" height="58" rx="7" fill="none" stroke="#075E54" stroke-width="2.7"/>
+<circle cx="867" cy="321.5" r="12" fill="none" stroke="#075E54" stroke-width="2.8"/>
+<path d="M868 321.5 L878 335.5" stroke="#075E54" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M854 347.5 L869 347.5" stroke="#075E54" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="906" y="324" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="22" font-weight="700" fill="#075E54" text-anchor="start">盘 D  ·  .03</text>
+<text x="906" y="351" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="20" font-weight="400" fill="#075E54" text-anchor="start">无原始错误</text>
+<text x="27" y="363" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" font-size="21" font-weight="400" fill="#466375" text-anchor="start">逻辑上有四个成员，端口级恢复却会同时影响四条下行链路。</text>
+</svg>
