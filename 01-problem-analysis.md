@@ -1,336 +1,120 @@
-# 01 问题发生分析：为什么 PMP 下一颗盘超时会影响整列
+# 01 · 从单盘超时到整组停顿：源码复核
 
-> **分析对象：** Linux 5.10.276（`linux-5.10.276/`）  
-> **涉及子系统：** `drivers/ata/libata-eh.c`、`drivers/ata/libata-pmp.c`、`drivers/ata/libahci.c`、`drivers/ata/libata-core.c`  
-> **典型硬件：** AHCI HBA + SATA Port Multiplier（PMP），PMP 下挂多颗 SATA 盘  
-> **结论：** 该现象在 5.10.276 源码中真实存在；属于保守 EH 策略导致的“单盘故障扩大为整列 reset”，不是偶发竞态。
+[总览](README.md) · [定向恢复方案复核](02-targeted-fix-design.md)
 
----
+**场景：** Linux 5.10.276，标准 AHCI，已挂载 SATA PMP。假设 `ata1.01` 有一条普通读命令超时，`.00/.02/.03` 没有独立错误，未发生热插拔。本文讨论正常运行中的错误处理（EH），不把启动扫描、PMP 管理命令超时或设备主动报告的介质错误混入同一条路径。行号均对应此版本，示例端口号用于说明。
 
-## 1. 结论摘要
+## 1. 先分清三种现象
 
-当 PMP 下某一颗盘发生**命令超时**时，Linux 5.10 的 libata EH 会沿着下面的因果链发展：
+| 现场现象 | 能说明什么 | 还需要哪些证据 |
+| --- | --- | --- |
+| 多盘同时不再完成 I/O | 共享端口或 SCSI 请求派发可能在等待 | 各盘请求的下发、完成时刻，EH 起止时间 |
+| 正常盘也发生链路复位 | EH 的恢复范围扩大了 | 实际调用的 reset 方法、目标端口和返回值 |
+| 阵列降级、成员被移除 | 上层已作出故障处理决定 | 块层最终错误、设备离线记录、阵列日志与冗余状态 |
 
-```text
-单盘命令超时
-  ↓
-SCSI EH 标记 AC_ERR_TIMEOUT，冻结整个 ata_port
-  ↓
-下游 fanout link 标记 ATA_EH_RESET，同时把 timeout 传播给 host link
-  ↓
-host link 最后做 autopsy 时也带上 ATA_EH_RESET
-  ↓
-sata_pmp_eh_recover_pmp() 复位 HBA↔PMP 链路
-  ↓
-PMP 已 reset，SError 不可信 → 对所有 EDGE link 设置 ATA_ALL_DEVICES + ATA_EH_RESET
-  ↓
-所有下游盘逐个 reset / revalidate / probe
-  ↓
-同 PMP 下正常盘一起受影响（整列 reset）
-```
+![共享端口拓扑及故障范围](images/fig1-pmp-topology.svg)
 
-因此，从软件行为和内核日志角度看：
+`ata_scsi_add_hosts()` 为每个 `ata_port` 建立一个 `Scsi_Host`（`drivers/ata/libata-scsi.c:4300–4318`）。PMP 下游各有独立的 `ata_link` 和 `eh_context`，共用主机端口、命令槽和 SCSI 恢复状态。这里的“整组”指这一条上游链路后的盘；阵列成员可能跨多个主机端口。
 
-- **确实存在“一个 PMP 下游盘命令超时，导致整个 PMP 下所有盘被 reset / revalidate”的路径；**
-- 即使其他盘的 fanout link 自身没有任何错误，也会被 `libata-pmp.c` 中的全量扫描逻辑波及；
-- 在 EH 期间，由于整个 `ata_port` 被冻结，同 PMP 下所有盘的 I/O 都会先被阻塞；
-- 这不是单盘介质错误（`AC_ERR_DEV` / `AC_ERR_MEDIA`）路径，而是 **timeout / HSM / FROZEN 相关路径**。普通设备错误通常只做 per-device revalidate，不会触发全 PMP reset。
+还要区分 `Scsi_Host` 和控制器级的 `ata_host`。同一控制器的其他端口有各自的 `Scsi_Host`，不会因这里的 `FROZEN` 自动一起冻结。如果它们也需要进入 EH，可能等待同一把 `ata_host.eh_mutex`（`libata-eh.c:458–491`）。
 
----
+- **CBS（命令切换）**：libata 限制同时活跃的下游链路。同一链路在允许 NCQ 时仍可有多条命令。若一块盘长时间不完成，其他盘可能从**超时计时结束前**就开始排队。
+- **FBS（FIS 切换）**：不同下游链路可有并发在途命令，仍共用主机端口。是否启用要看端口运行状态，不能仅凭控制器声明支持来判断。
 
-## 2. 术语与基础拓扑
+依据：`libahci.c:1645–1654`、`libata-pmp.c:96–124`、`libata-core.c:4414–4426`。下文未写目录的文件均在 `drivers/ata/`。
 
-### 2.1 关键对象
+## 2. 一条读命令到底发生了什么？
 
-| 对象 | 说明 |
-|---|---|
-| `ata_port` | libata 的一个 ATA 端口，对应一个 `Scsi_Host` 和一个 EH 实例 |
-| `ap->link` | host link，HBA 到设备或 PMP 的上游链路 |
-| `ap->pmp_link[]` | PMP 下游各 fanout link 的 `ata_link` 数组 |
-| `ata_device` | 挂在某个 `ata_link` 上的设备（盘、ATAPI、PMP 本身等） |
-| PMP | Port Multiplier，一个上游 SATA 端口扩展出多个下游 SATA 端口 |
-| fanout link | PMP 下游某个端口对应的 `ata_link` |
-| CBS / FBS | Command-Based Switching（命令切换）/ FIS-Based Switching（FIS 切换） |
-| EH | libata Error Handling，错误恢复流程 |
+![超时确认、冻结后的三条复位路径以及恢复顺序](images/fig2-problem-flow.svg)
 
-### 2.2 拓扑图
+### 2.1 SCSI 先暂停派发，libata 再确认超时
 
-![图 1 SATA PMP 拓扑与共享 EH 域](images/fig1-pmp-topology.svg)
-
-**关键事实：**
-
-1. **PMP 扩的是 SATA 端口数量，不是 HBA 的独立端口数量。**
-   - 整个 PMP 仍只连接 HBA 的一个 `ata_port`；
-   - 只对应一个 `Scsi_Host`、一个 libata EH 实例；
-   - 下游所有盘通过同一个 host link 与 HBA 通信。
-2. **一条命令如何选中 PMP 下游端口：**
-   - AHCI 在构造 H2D FIS 和命令表项时，把 `qc->dev->link->pmp` 写入 PMP 端口号（`ata_tf_to_fis()`、`ahci_qc_prep()`）；
-   - 对 PMP 内部寄存器（PSCR/GSCR）的访问，则是通过 `ATA_CMD_PMP_READ` / `ATA_CMD_PMP_WRITE` 命令，经 host link 发给 PMP 设备本身。
-3. **一次端口级 freeze / reset 天然覆盖该 PMP 下所有盘。**
-   - `__ata_port_freeze(ap)` 冻结的是整个 `ata_port`；
-   - `ata_eh_reset(&ap->link, ...)` 复位的是 HBA↔PMP 的上游链路；
-   - 只要上层决策把 host link 标成 reset，后面就会触发全 PMP reset。
-
-> 补充：FBS 打开时，多个下游端口可以有并发在途命令；CBS 时由 `sata_pmp_qc_defer_cmd_switch()` 保证同一时刻只有一条 PMP 命令在途。但无论 FBS 还是 CBS，EH 仍然是端口级的，冻结、autopsy、PMP reset 逻辑都作用在整个 `ata_port` 上。
-
----
-
-## 3. 触发条件
-
-满足以下条件时，会进入本文描述的“整列受影响”路径：
-
-1. HBA 端口挂载了 PMP，即 `sata_pmp_attached(ap)` 为真；
-2. PMP 下挂有多个设备/fanout link；
-3. 其中某个 fanout link 上的普通 I/O 命令发生 **SCSI/ATA 命令超时**：
-   - `ata_scsi_cmd_error_handler()` 给对应 qc 标记 `AC_ERR_TIMEOUT` + `ATA_QCFLAG_FAILED`；
-   - 随后 `__ata_port_freeze(ap)` 冻结整个端口；
-4. 该 qc 所属的物理链路是下游 fanout link（`!ata_is_host_link(link)`）；
-5. 若没有额外补丁，host link 会因 timeout 传播 / 端口 frozen 被判为需要 reset，进而触发全 PMP reset。
-
-> 对比：如果只是普通 ATA 设备错误（例如坏扇区返回 `AC_ERR_DEV`、`AC_ERR_MEDIA`），`ata_eh_link_autopsy()` 通常只给该设备设置 `ATA_EH_REVALIDATE`，不会让 host link reset，也不会全 PMP reset。因此现场往往是“某个盘出现严重超时/卡死”才把整列拖下水。
-
----
-
-## 4. 完整源码流程逐步分析
-
-下图是完整流程的总览，后面逐段对应源码解释。
-
-![图 2 单盘超时演变为整列 Reset 的完整流程](images/fig2-problem-flow.svg)
-
-### 4.1 第 1 步：命令超时，整个 `ata_port` 被冻结
-
-SCSI 超时后，libata 的 SCSI EH 入口会进入 `ata_scsi_cmd_error_handler()`。关键代码在 `drivers/ata/libata-eh.c`：
+1. `drivers/scsi/scsi_error.c:266–330`：请求计时到期后，沿需要进入 EH 的分支将命令交给 SCSI 恢复。`scsi_host_queue_ready()` 在主机恢复期间拒绝派发新请求（`drivers/scsi/scsi_lib.c:1357–1363`）。
+2. `scsi_error.c:2212–2258`：EH 线程等待 `host_failed == scsi_host_busy(shost)` 等条件满足，再调用传输层的 `eh_strategy_handler`。这给其他在途命令留下完成或报错的时间。计数相等不能证明硬件 DMA 已停。
+3. `libata-transport.c:737`、`libata-eh.c:530–546, 577–638`：`ata_scsi_error()` 先处理命令，再处理端口。锁内匹配到仍为 `ACTIVE`、尚未 `FAILED` 的 ATA 排队命令（QC），才认定本次超时。若普通完成已抢先发生，可能直接收尾，不能从一次计时器到期推断必有复位。
 
 ```c
-/* drivers/ata/libata-eh.c:613-621 */
-if (i < ATA_MAX_QUEUE) {
-        /* the scmd has an associated qc */
-        if (!(qc->flags & ATA_QCFLAG_FAILED)) {
-                /* which hasn't failed yet, timeout */
-                qc->err_mask |= AC_ERR_TIMEOUT;
-                qc->flags |= ATA_QCFLAG_FAILED;
-                nr_timedout++;
-        }
+/* libata-eh.c:615–620, 637–638，节选 */
+if (!(qc->flags & ATA_QCFLAG_FAILED)) {
+        qc->err_mask |= AC_ERR_TIMEOUT;
+        qc->flags |= ATA_QCFLAG_FAILED;
+        nr_timedout++;
 }
-```
-
-随后：
-
-```c
-/* drivers/ata/libata-eh.c:631-638 */
+/* 遍历完本批命令后 */
 if (nr_timedout)
         __ata_port_freeze(ap);
 ```
 
-`__ata_port_freeze()` 的作用（`libata-eh.c:1063-1077`）：
+`__ata_port_freeze()` 设置 `ATA_PFLAG_FROZEN`；AHCI 的 `ahci_freeze()` 只屏蔽该端口中断。这里没有调用会额外执行 `ata_port_abort()` 的 `ata_port_freeze()`，也没有证明设备已停止执行原命令。另一路 `ata_eh_fastdrain_timerfn()` 在没有进展时可把多条在途命令标成超时，现场需另行识别（`libata-eh.c:825–853, 1047–1099`；`libahci.c:2061–2067`）。
 
-- 调用驱动 `ap->ops->freeze(ap)`；对 AHCI 是 `ahci_freeze()`，关闭该端口的 IRQ mask；
-- 设置 `ap->pflags |= ATA_PFLAG_FROZEN`。
+### 2.2 关键时序：先分析，后恢复
 
-**此时的影响：**
-
-- 冻结粒度是 `ata_port`，不是某个 `ata_link`，更不是某个 `ata_device`；
-- PMP 下所有下游盘共用这个 `ata_port`；
-- 从这一刻开始，EH 完成前整个 PMP 端口组都不能正常下发/完成命令，其他盘已经先被阻塞。
-
-之后 `ata_scsi_port_error_handler()` 调用驱动注册的 error handler：
+`ata_scsi_port_error_handler()` 将各链路 `eh_info` 复制到本轮 `eh_context.i`，然后调用驱动。AHCI 在端口已冻结时跳过入口处的引擎重启，进入 `sata_pmp_error_handler()`（`libata-eh.c:677–702`、`libahci.c:2086–2096`）。
 
 ```c
-/* drivers/ata/libata-eh.c:694-702 */
-ap->pflags |= ATA_PFLAG_EH_IN_PROGRESS;
-ap->pflags &= ~ATA_PFLAG_EH_PENDING;
-...
-if (!(ap->pflags & (ATA_PFLAG_UNLOADING | ATA_PFLAG_SUSPENDED)))
-        ap->ops->error_handler(ap);
-```
-
-对 AHCI：
-
-```c
-/* drivers/ata/libahci.c:2086-2096 */
-void ahci_error_handler(struct ata_port *ap)
-{
-        ...
-        sata_pmp_error_handler(ap);
-        ...
-}
-```
-
-进入 PMP 专用 EH：
-
-```c
-/* drivers/ata/libata-pmp.c:1122-1128 */
+/* libata-pmp.c:1122–1128 */
 void sata_pmp_error_handler(struct ata_port *ap)
 {
-        ata_eh_autopsy(ap);
-        ata_eh_report(ap);
-        sata_pmp_eh_recover(ap);
-        ata_eh_finish(ap);
+        ata_eh_autopsy(ap);      /* 分析并设置恢复动作 */
+        ata_eh_report(ap);       /* 输出部分诊断 */
+        sata_pmp_eh_recover(ap); /* 执行动作 */
+        ata_eh_finish(ap);       /* 处理失败的 QC */
 }
 ```
 
-### 4.2 第 2 步：下游 fanout link autopsy 标记自身 RESET
+`ata_eh_autopsy()` 先按 `EDGE` 遍历 PMP 的下游链路，最后分析 `&ap->link`。`EDGE` 在 PMP 已挂载时遍历所有下游端口，包含没有失败命令的端口（`libata-core.c:180–226`、`libata-eh.c:2060–2065, 2089–2093`）。下面取**正常盘 `.00`** 做反例，它甚至可在 `.01` 之前被处理。
 
-`ata_eh_autopsy()` 遍历所有 link。PMP 已挂载时，`ata_for_each_link(link, ap, EDGE)` 遍历的是 PMP fanout link，而不是 host link：
+### 2.3 正常盘获得复位请求的三条路径
 
-```c
-/* drivers/ata/libata-core.c:180-205，ata_link_next() 节选 */
-if (!link)
-        switch (mode) {
-        case ATA_LITER_EDGE:
-        case ATA_LITER_PMP_FIRST:
-                if (sata_pmp_attached(ap))
-                        return ap->pmp_link;
-                ...
-        }
+**路径 A：冻结时读下游 SError，软件直接拒绝内部命令。**
+
+`ata_eh_link_autopsy()` 先读取链路错误寄存器，随后才筛选失败 QC。普通 AHCI 的主机 SCR 可通过 MMIO 直接读；下游 PSCR 则要经 PMP 命令访问。
+
+```text
+ata_eh_link_autopsy(.00) → sata_scr_read(SCR_ERROR)      libata-eh.c:1944–1954
+  → sata_pmp_scr_read()                                 libata-sata.c:63–72
+    → sata_pmp_read() → ata_exec_internal()             libata-pmp.c:141–154, 38–58
+      → ata_exec_internal_sg()                          libata-core.c:1679–1695
+        → 端口已冻结，在发命令之前返回 AC_ERR_SYSTEM      libata-core.c:1524–1528
+    ← 记录 failed to read SCR，转换为 -EIO               libata-pmp.c:148–153
+  ← 非 -EOPNOTSUPP：请求 probe + RESET，记 AC_ERR_OTHER
 ```
 
 ```c
-/* drivers/ata/libata-eh.c:2060-2065 */
-void ata_eh_autopsy(struct ata_port *ap)
-{
-        struct ata_link *link;
-
-        ata_for_each_link(link, ap, EDGE)
-                ata_eh_link_autopsy(link);
-        ...
+/* libata-eh.c:1949–1954 */
+} else if (rc != -EOPNOTSUPP) {
+        /* SError read failed, force reset and probing */
+        ehc->i.probe_mask |= ATA_ALL_DEVICES;
+        ehc->i.action |= ATA_EH_RESET;
+        ehc->i.err_mask |= AC_ERR_OTHER;
 }
 ```
 
-对出错盘所在的 fanout link，`ata_eh_link_autopsy()` 会检查 failed qc：
+因此，多块盘都报 `failed to read SCR 1 (Emask=0x40)` 时，要先确认当时是否已冻结。`0x40` 是 `AC_ERR_SYSTEM`；在上述分支，PMP 根本没收到这条读命令。单凭该日志无法认定多个 PHY 同时损坏或 PMP 已无响应。
+
+**路径 B：共享冻结位本身足以要求复位。**
 
 ```c
-/* drivers/ata/libata-eh.c:1965-1968 */
-ata_qc_for_each_raw(ap, qc, tag) {
-        if (!(qc->flags & ATA_QCFLAG_FAILED) ||
-            ata_dev_phys_link(qc->dev) != link)
-                continue;
-        ...
-}
-```
-
-该 qc 的 `err_mask` 带有 `AC_ERR_TIMEOUT`，累积到 `all_err_mask`。随后：
-
-```c
-/* drivers/ata/libata-eh.c:2013-2017 */
-/* enforce default EH actions */
+/* libata-eh.c:2014–2017 */
 if (ap->pflags & ATA_PFLAG_FROZEN ||
     all_err_mask & (AC_ERR_HSM | AC_ERR_TIMEOUT))
         ehc->i.action |= ATA_EH_RESET;
 ```
 
-所以出错 fanout link 自己会带上 `ATA_EH_RESET`，这一步本身是合理的：该盘链路需要恢复。
+这是逻辑“或”。左侧来自共享的 `ap`，右侧来自当前链路。即使假设 `.00` 的寄存器可读、没有任何 QC 失败，只要它执行到这里且端口仍冻结，就会请求复位。主机链路也适用。
 
-### 4.3 第 3 步：timeout 被显式传播到 host link
-
-紧接着，`ata_eh_link_autopsy()` 还有一段关键逻辑：
+**路径 C：下游超时上报主机，主机复位成功后全量扫描。**
 
 ```c
-/* drivers/ata/libata-eh.c:2031-2033 */
-/* propagate timeout to host link */
+/* libata-eh.c:2031–2033 */
 if ((all_err_mask & AC_ERR_TIMEOUT) && !ata_is_host_link(link))
         ap->link.eh_context.i.err_mask |= AC_ERR_TIMEOUT;
 ```
 
-这段代码的意思是：
-
-- 只要当前不是 host link（即 PMP 下游 fanout link），
-- 且错误 mask 中有 `AC_ERR_TIMEOUT`，
-- 就把 `AC_ERR_TIMEOUT` 写进 `ap->link.eh_context.i.err_mask`，也就是 **host link 的 EH context**。
-
-这是“单盘问题扩大”的第一处关键放大点。
-
-### 4.4 第 4 步：host link 最后做 autopsy，也被加上 RESET
-
-`ata_eh_autopsy()` 在完成所有 fanout link 的 autopsy 后，会特意最后再对 host link 做一次 autopsy：
+`.01` 的超时被写入主机链路的错误掩码。最后分析主机时，即便只看超时位，也能请求主机复位。`sata_pmp_eh_recover_pmp()` 对 `&ap->link` 调用 `ata_eh_reset()`；该分支返回成功后再次给所有下游链路添加动作：
 
 ```c
-/* drivers/ata/libata-eh.c:2089-2093 */
-/* Autopsy of fanout ports can affect host link autopsy.
- * Perform host link autopsy last.
- */
-if (sata_pmp_attached(ap))
-        ata_eh_link_autopsy(&ap->link);
-```
-
-此时 host link 的 `eh_context.i.err_mask` 已经被下游 timeout 污染；并且 `ap->pflags` 还带着 `ATA_PFLAG_FROZEN`。在 host link 的 `ata_eh_link_autopsy()` 中：
-
-```c
-/* drivers/ata/libata-eh.c:2014-2017（同样代码再次执行） */
-if (ap->pflags & ATA_PFLAG_FROZEN ||
-    all_err_mask & (AC_ERR_HSM | AC_ERR_TIMEOUT))
-        ehc->i.action |= ATA_EH_RESET;
-```
-
-于是：
-
-- 即使 host↔PMP 链路上没有自己的 failed qc；
-- 即使 host link 的 SError 完全正常；
-- 只要下游 timeout 被传播过来，且端口处于 FROZEN，host link 的 `eh_context.i.action` 也会带上 `ATA_EH_RESET`。
-
-到这里，“下游某端口需要恢复”已经被升级成“host/PMP 链路需要 reset”。
-
-### 4.5 第 5 步：恢复 PMP，复位 HBA↔PMP 链路
-
-`sata_pmp_eh_recover()` 调用 `sata_pmp_eh_recover_pmp()`：
-
-```c
-/* drivers/ata/libata-pmp.c:981-985 */
-rc = sata_pmp_eh_recover_pmp(ap, ops->prereset, ops->softreset,
-                             ops->hardreset, ops->postreset);
-if (rc)
-        goto pmp_fail;
-```
-
-`pmp_ehc` 就是 `ap->link.eh_context`。因为它现在带 `ATA_EH_RESET`：
-
-```c
-/* drivers/ata/libata-pmp.c:792-801 */
-if (ehc->i.action & ATA_EH_RESET) {
-        struct ata_link *tlink;
-
-        /* reset */
-        rc = ata_eh_reset(link, 0, prereset, softreset, hardreset,
-                          postreset);
-        if (rc) {
-                ata_link_err(link, "failed to reset PMP, giving up\n");
-                goto fail;
-        }
-        ...
-}
-```
-
-这里的 `link = &ap->link`，即 HBA↔PMP 的 host link。`ata_eh_reset()` 内部会优先选择 hardreset：
-
-```c
-/* drivers/ata/libata-eh.c:2526-2535 */
-/* prefer hardreset */
-reset = NULL;
-ehc->i.action &= ~ATA_EH_RESET;
-if (hardreset) {
-        reset = hardreset;
-        ehc->i.action |= ATA_EH_HARDRESET;
-} else if (softreset) {
-        reset = softreset;
-        ehc->i.action |= ATA_EH_SOFTRESET;
-}
-```
-
-对 AHCI 来说，host link 的 `hardreset` 是 `ahci_hardreset()`：
-
-- `ahci_do_hardreset()` 会停止 HBA engine；
-- 调用 `sata_link_hardreset()`，通过 PxSCTL 发出 COMRESET，复位 HBA↔PMP 上游链路；
-- 重新启动 engine；
-- `ata_eh_reset()` 在 reset 完成后解冻端口（`libata-eh.c:2696-2698`）。
-
-注意：**这一步复位的是 host↔PMP 链路，不是某个下游 fanout link。** 下游盘还没开始单独恢复，但全量恢复的扳机已经扣下。
-
-### 4.6 第 6 步：PMP reset 后，所有 fanout link 被打上 RESET
-
-紧接着，在 `sata_pmp_eh_recover_pmp()` 的同一个 `if` 分支中：
-
-```c
-/* drivers/ata/libata-pmp.c:803-809 */
+/* libata-pmp.c:803–809 */
 /* PMP is reset, SErrors cannot be trusted, scan all */
 ata_for_each_link(tlink, ap, EDGE) {
         struct ata_eh_context *ehc = &tlink->eh_context;
@@ -340,274 +124,56 @@ ata_for_each_link(tlink, ap, EDGE) {
 }
 ```
 
-这里的 `EDGE` 在 PMP 已挂载时就是 **所有 PMP 下游 fanout link**。这段代码无条件地对每一个下游端口：
+三个来源可在同一轮叠加。`|=` 合并动作，**不代表每个来源各执行一次复位**。同理，只删路径 C 中的一处代码，A 和 B 仍然成立。
 
-- 设置 `probe_mask |= ATA_ALL_DEVICES`，要求重新探测所有设备；
-- 设置 `action |= ATA_EH_RESET`，要求链路复位。
+### 2.4 从动作位到物理复位
 
-**注意：这段逻辑没有区分“出错端口”和“正常端口”。** 只要 PMP 执行了 reset，所有 fanout link 都按“SError 不再可信”处理。
+| 阶段 | 实际动作和限制 | 源码 |
+| --- | --- | --- |
+| 主机端口 | 标准 AHCI 优先硬复位，停引擎，经主机 `PxSCTL.DET` 发 COMRESET，再启动引擎；在线且允许时跟随 SRST。作用于 HBA 到 PMP 的链路，未要求复位整个 HBA | `libata-pmp.c:774–810`；`libata-eh.c:2447–2455, 2526–2535, 2641–2660`；`libahci.c:1559–1601`；`libata-sata.c:542–615` |
+| 下游端口 | 经 `pmp_*` 回调逐链路处理。硬复位通过 PMP 写目标 PSCR；`sata_std_hardreset()` 在链路在线时返回 `-EAGAIN`，通常表示接着发定向 SRST。禁用、跳过恢复、设备特殊处理和中途失败都会影响执行范围 | `libata-pmp.c:16–22, 1003–1012`；`libata-eh.c:2447–2455, 3375–3405, 3598–3623`；`libata-core.c:3585–3595`；`libata-sata.c:118–134, 571–583`；`libahci.c:1408–1462, 1499–1507` |
+| 设备复查 | 复位成功安排 `REVALIDATE`。已启用盘通常重新核验身份，待探测设备才进入相应探测分支。设置 `probe_mask` 不等于每块盘都被移除再添加 | `libata-eh.c:2766–2772, 2915–2999, 3420–3438, 3585–3587` |
+| SCSI 重扫 | 一块盘核验成功可调度 `ap->scsi_rescan_task`，工作函数遍历全部 `EDGE` 上可用的 SCSI 设备。这与 ATA 链路复位是两项独立操作 | `libata-eh.c:2954–2961`；`libata-scsi.c:4694–4723` |
 
-### 4.7 第 7 步：所有下游盘逐个 reset / revalidate / probe
+主机链路复位后可以先 `thaw` 以便发送管理命令（`libata-eh.c:2696–2698`）。此时 SCSI 主机可能仍在恢复，普通业务 I/O 还在等待。`ata_eh_finish()` 按 QC 决定重试或完成，若有新事件，端口 EH 可再跑一轮。最后 libata 提交已处理命令，SCSI 通过 `scsi_restart_operations()` 恢复派发（`libata-eh.c:714–749, 3778–3809`；`drivers/scsi/scsi_error.c:2243–2258`）。
 
-随后 `sata_pmp_eh_recover()` 对下游 fanout link 调用通用的 `ata_eh_recover()`：
+### 2.5 故障持续时，时间消耗在哪里？
 
-```c
-/* drivers/ata/libata-pmp.c:1008-1012 */
-/* recover links */
-rc = ata_eh_recover(ap, ops->pmp_prereset, ops->pmp_softreset,
-                    ops->pmp_hardreset, ops->pmp_postreset, &link);
-if (rc)
-        goto link_fail;
-```
+- **首次超时前**：磁盘自身重试、CBS 排队、等待命令超时。这里的时间不会因后续少复位几块盘而消失。
+- **进入 libata 之前**：SCSI 主机已进入恢复，但其他在途命令可能仍未完成或超时。此时只测量 `sata_pmp_error_handler()` 的耗时会低估停顿。
+- **EH 内部**：`ata_eh_reset_timeouts[]` 的尝试预算为 10、10、35、5 秒，PMP 单次寄存器命令超时为 3 秒。它们既非每次必等时间，也不能简单相乘推导整次 EH 上界（`libata-eh.c:81–87`、`include/linux/libata.h:388–392`）。
+- **再次升级**：下游复位失败且读不到 SCR 时可返回 `-ERESTART`。若 `ata_eh_recover()` 向外返回失败，`link_fail` **第一次决定重试时就能要求主机复位**。普通设备重试、下游链路重试与 PMP 重试各有计数。主机复位自身失败还可能直接脱离 PMP（`libata-eh.c:2787–2827, 3742–3765`；`libata-pmp.c:796–801, 853–861, 902–924, 1082–1109`）。
 
-`ata_eh_recover()` 的复位循环在 `libata-eh.c:3610-3623`：
+## 3. 上游为什么这样处理？
 
-```c
-/* reset */
-ata_for_each_link(link, ap, EDGE) {
-        struct ata_eh_context *ehc = &link->eh_context;
+**源码和规范明确给出的理由：**
 
-        if (!(ehc->i.action & ATA_EH_RESET))
-                continue;
+- `libata-eh.c:631–638`：超时后控制器状态未知，需防止 IRQ 路径继续处理已交给 EH 的命令。`Documentation/driver-api/libata.rst:865–875, 896–916` 还要求让设备放弃超时命令，并区分控制器已就绪与状态未知两种情况。
+- `libata-pmp.c:803`：PMP 复位后不能信赖原来的各端口 SError，需要重新扫描。`libata-eh.c:2819–2822` 记录了某些控制器在下游盘起转时发送 SRST 失败的兼容性问题。
+- [AHCI 1.3.1 规范](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/serial-ata-ahci-spec-rev1-3-1.pdf) §9.3.8 在 FBS 场景指出，向主机端口发 COMRESET 会复位所有接入设备。**一旦发出上游 COMRESET，事后跳过软件扫描无法撤销物理影响。**
 
-        rc = ata_eh_reset(link, ata_link_nr_vacant(link),
-                          prereset, softreset, hardreset, postreset);
-        if (rc) {
-                ata_link_err(link, "reset failed, giving up\n");
-                goto out;
-        }
-}
-```
+**审查判断：** 自己没有完成的 QC 能定位请求发往哪块盘，不能独自定位故障发生在哪一层。代码采用保守的端口恢复策略有明确依据；不能据此推导出规范要求每次软件超时都复位整个 PMP，也无法仅凭源码判定现场故障源。
 
-由于第 6 步已经把每个 EDGE link 都标上了 `ATA_EH_RESET`，这里每个下游盘都会执行 `ata_eh_reset()`，然后进入 `ata_eh_revalidate_and_attach()`：
+## 4. 从现场判断阵列到底受了什么影响
 
-- 对已有正常盘：重新 IDENTIFY / revalidate、重新配置传输模式、调度 SCSI rescan；
-- 对被 reset 过的设备：可能产生 UNIT ATTENTION、命令重试、超时/日志；
-- 对坏盘：反复 reset 超时，进一步拉长 EH。
-
-单端口 fanout link 的 reset 方法由 PMP ops 提供。以 AHCI 为例：
-
-- `sata_pmp_port_ops` 中 `pmp_hardreset = sata_std_hardreset`（`libata-pmp.c:16-22`）；
-- AHCI 自己的 `pmp_softreset = ahci_softreset`（`libahci.c:146`）；
-- `ata_eh_reset()` 优先走 `pmp_hardreset`；
-- `sata_std_hardreset()` → `sata_link_hardreset()` → `sata_scr_write/read()` → 对 fanout link 会走 `sata_pmp_scr_write/read()`，即通过 `ATA_CMD_PMP_WRITE` / `ATA_CMD_PMP_READ` 访问 PMP 的 PSCR 寄存器。
-
-在 CBS 模式下，这些 PMP 内部命令与普通 I/O 一样要共享 host 端口串行执行，因此整个 EH 过程会持续较长时间。
-
-### 4.8 第 8 步：重试与升级机制进一步放大影响
-
-`ata_eh_reset()` 有一套较长的重试超时表（`libata-eh.c:81-87`）：
-
-```c
-static const unsigned long ata_eh_reset_timeouts[] = {
-        10000,  /* most drives spin up by 10sec */
-        10000,  /* > 99% working drives spin up before 20sec */
-        35000,  /* give > 30 secs of idleness for outlier devices */
-         5000,  /* and sweet one last chance */
-        ULONG_MAX, /* > 1 min has elapsed, give up */
-};
-```
-
-如果 fanout link 的 SCR 不可访问，`ata_eh_reset()` 会把错误升级为 `-ERESTART`：
-
-```c
-/* drivers/ata/libata-eh.c:2787-2791 */
-fail:
-        /* if SCR isn't accessible on a fan-out port, PMP needs to be reset */
-        if (!ata_is_host_link(link) &&
-            sata_scr_read(link, SCR_STATUS, &sstatus))
-                rc = -ERESTART;
-```
-
-另有一处注释直接说明了为什么需要连同 PMP 一起 reset：
-
-```c
-/* drivers/ata/libata-eh.c:2819-2822 */
-/*
- * While disks spinup behind PMP, some controllers fail sending SRST.
- * They need to be reset - as well as the PMP - before retrying.
- */
-```
-
-在 `sata_pmp_eh_recover()` 中，下游恢复失败会走 `link_fail`：
-
-```c
-/* drivers/ata/libata-pmp.c:1082-1086 */
-link_fail:
-        if (sata_pmp_handle_link_fail(link, link_tries)) {
-                pmp_ehc->i.action |= ATA_EH_RESET;
-                goto retry;
-        }
-```
-
-- `ATA_EH_PMP_LINK_TRIES = 3`；
-- 重试后仍失败，最终还会落入 `pmp_fail`，最多按 `ATA_EH_PMP_TRIES = 5` 反复复位 PMP；
-- 最后可能 `sata_pmp_detach()` + `ata_dev_disable()` 放弃整个 PMP。
-
-如果坏盘/坏链路一直不能让 EH 快速结束，同 PMP 下的其他盘就会持续被冻结、反复 reset、反复 revalidate，阵列层可能看到多块成员盘同时超时/掉线。
-
----
-
-## 5. 为什么“一颗盘”会影响到“一整列”
-
-可以把原因归纳为 5 个层层叠加的因素：
-
-| 层次 | 机制 | 结果 |
-|---|---|---|
-| 1. 硬件拓扑 | PMP 下所有盘共享一个 `ata_port` / `Scsi_Host` | 端口级操作天然覆盖所有盘 |
-| 2. 超时入口 | `__ata_port_freeze(ap)` 冻结整个端口 | 所有盘 I/O 被阻塞，EH 等待整个端口恢复 |
-| 3. 错误传播 | `ap->link.eh_context.i.err_mask |= AC_ERR_TIMEOUT` | 下游单盘 timeout 变成 host link 的 timeout |
-| 4. host link RESET | host link 最后 autopsy 看到 timeout / FROZEN，也设置 `ATA_EH_RESET` | 触发 `sata_pmp_eh_recover_pmp()` 复位 PMP |
-| 5. 全量扫描 | PMP reset 后 `probe_mask |= ATA_ALL_DEVICES`、`action |= ATA_EH_RESET` 遍历所有 EDGE link | 所有正常盘也被 reset / revalidate / probe |
-
-其中第 3～5 层是可以通过内核补丁拆掉的；第 1～2 层是 PMP 共享端口架构决定的，只要还用同一个 PMP/同一个 host 端口，EH 期间其他盘至少会被阻塞一段时间。
-
----
-
-## 6. 为什么上游要这样设计
-
-从代码注释和现有恢复逻辑看，上游并不是“忘了处理单盘隔离”，而是**优先保证状态确定性**，在信息不足时选择保守的全 PMP reset：
-
-### 6.1 timeout 本身信息不足
-
-命令超时只能说明“这个 qc 在预期时间内没有返回”，但无法仅凭超时可靠区分：
-
-- 盘自身卡死 / 介质响应慢；
-- fanout 端口 PHY/链路异常；
-- PMP 内部命令通道卡死；
-- HBA 与 PMP 之间的上游链路异常；
-- 控制器/固件状态机卡死。
-
-如果只 reset 一个 fanout 端口，而实际上 PMP 已经挂死或上游链路异常，后续 PMP READ/WRITE 命令很可能继续超时，甚至产生误判/数据风险。因此最保守做法是先复位 PMP，把整个 PMP 状态机拉回已知状态。
-
-### 6.2 PMP reset 后 SError 不可信
-
-`libata-pmp.c:803` 的注释直接写出设计依据：
-
-> `/* PMP is reset, SErrors cannot be trusted, scan all */`
-
-PMP 复位后，各下游端口的 SError 寄存器内容可能已经不可靠，因此需要重新 probe 所有端口，不能直接相信复位前的错误记录。
-
-### 6.3 部分 PMP 的 SRST/异常行为不可靠
-
-`libata-pmp.c` 里有大量针对不同 PMP 型号的 quirk（`sata_pmp_quirks()`，约 `libata-pmp.c:378-490`），例如：
-
-- 某些 Silicon Image PMP：SRST 超时、class 报告不可靠、部分端口不响应 SRST；
-- 某些 JMicron PMP：SRST/classify 会超时；
-- 某些 Marvell PMP：SEMB 端口永远不回 SRST。
-
-另外 `libata-eh.c:2819-2822` 也说明：有些控制器在 PMP 后面盘 spinup 时发 SRST 会失败，需要同时 reset controller 和 PMP 再重试。对上游来说，做“只复位单个 fanout link”的优化必须考虑这些历史 quirk，风险较高。
-
-### 6.4 共享端口上“全部冻结 / 全部恢复”模型简单且安全
-
-libata 的 EH 状态机以 `ata_port` 为恢复和冻结单位：
-
-- freeze 时整个端口停住，避免 IRQ/完成路径操作未知状态；
-- host link 一旦进入 reset，就顺带把 PMP 下游所有 link 标成 reset/probe；
-- 下游恢复全部结束后 `ata_eh_finish()` 再统一重试/完成 qc。
-
-这是一个**偏保守但容易证明安全**的模型：失败时可能牺牲可用性（影响其他盘），但较少出现“状态未知还继续放行 I/O”的问题。
-
-### 6.5 结论：设计取舍，而非简单 bug
-
-因此更准确的定性是：
-
-- 从“单盘故障隔离/可用性”角度看，这确实是一个问题；
-- 从上游保守 EH 语义看，这是有意的防御性设计；
-- 5.10.276 以及对照到的主线代码都保留该逻辑，所以简单升级内核不能自动解决；
-- 想要更好的隔离性，需要在不破坏兜底恢复的前提下做定向优化（见 [02-targeted-fix-design.md](02-targeted-fix-design.md)）。
-
----
-
-## 7. 现场日志与现象识别
-
-### 7.1 典型日志形态（示意）
-
-不同 HBA/端口号/命令会不同，但这类问题的日志通常长这样：
-
-```text
-# 下游某颗盘先报超时 / frozen
-ata1.00: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6 frozen
-ata1.00: failed command: READ FPDMA QUEUED
-ata1.00: cmd 60/08:00:00:00:00/00:00:00:00:00/40 tag 0 ncq dma 4096 in
-         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
-
-# 随后出现 host↔PMP 链路的 hard reset（PMP 已挂载时 host link 常打印为 .15）
-ata1.15: hard resetting link
-ata1.15: SATA link up ...
-
-# PMP reset 后，其他 fanout 端口也被逐个 reset/revalidate
-ata1.00: hard resetting link
-ata1.01: hard resetting link
-ata1.02: hard resetting link
-ata1.03: hard resetting link
-```
-
-> 说明：`.15` 来自 `SATA_PMP_CTRL_PORT`，PMP 挂载时 host link 的 `link->pmp` 为 15，`ata_link_printk()` 会打印 `ataX.15`；下游 fanout port 打印为 `ataX.00`、`ataX.01`……具体编号以实际拓扑为准。上面只是日志“形态示意”，不是某次真实硬件测试的原始日志。
-
-### 7.2 可观察到的“整列受影响”信号
-
-- 一个盘报 `timeout` / `frozen` / `failed command`；
-- 紧接着出现 **host link 的 `hard resetting link` / `COMRESET`**；
-- 然后同一 PMP 下其他正常端口也出现 `hard resetting link` / `revalidating` / 重新探测；
-- 其他盘虽然之前没有错误，但也出现短暂 I/O stall、SCSI error、日志刷屏；
-- 如果坏盘反复无法恢复，会看到多轮 reset 重试，甚至 `failed to recover PMP after 5 tries`、`disabling`、`detaching`。
-
-### 7.3 现场收集命令
+先记录时间、盘的稳定标识和主机映射。以下为只读示例，在故障主机执行，保留完整前后日志；对外分享前脱敏序列号。
 
 ```bash
-# 查看 ATA 端口与链路拓扑
-ls -l /sys/class/ata_port/
-ls -l /sys/class/ata_link/
-ls -l /sys/class/ata_device/
-
-# 抓取 libata/PMP 关键日志
-dmesg -T | grep -E 'ata[0-9]+(\.[0-9]+)?:|PMP|SError|Emask'
-
-# 查看块设备与 SCSI 设备对应关系
-lsscsi -v 2>/dev/null || lsblk -S
+uname -r
+lsblk -S -o NAME,HCTL,TRAN,MODEL,SERIAL
+ls -l /sys/class/ata_link/ /sys/class/ata_device/
+cat /proc/mdstat
+journalctl -k -b -o short-monotonic
 ```
 
-如果日志中同时看到“下游单盘 timeout/frozen” + “host link (.15) reset” + “其他 fanout port 全部 reset”，就基本可以确认命中本文分析路径。
+| 观察结果 | 正确解读 |
+| --- | --- |
+| `ata1.01` 报 `timeout` 或 `frozen` | 检查原始失败 QC、时间顺序及有无早先的总线异常。`AC_ERR_TIMEOUT` 也可能由 fast drain 补记 |
+| 超时命令的 `status` 只显示 `DRDY` | `ata_qc_reinit()` 把 `result_tf.command` 初始化为 `ATA_DRDY`。未拿到真实返回 FIS 时可能仍为初值，不能据此认定设备就绪（`include/linux/libata.h:1786–1803`） |
+| `ata1.15` 出现 `hard resetting link` | PMP 挂载时 `.15` 对应控制端口；表示选择了硬复位方法，是否成功要看后续结果（`libata-pmp.c:529`、`include/linux/ata.h:464`、`libata-core.c:6591–6611`） |
+| 日志只看到 `.01` 复位 | 无失败 QC 的链路可能满足 `nr_quiet == nr_failed == 0`，设置 `ATA_EHI_QUIET`。错误报告和复位提示都可能被抑制（`libata-eh.c:2010–2012, 2237–2238, 2468, 2601–2605`） |
+| 多块盘长时间无完成，但 MD 仍正常 | 表明存在业务停顿。应继续检查最终的 I/O 完成状态、成员状态与重建记录 |
 
----
+以 Linux MD RAID5 为例，`drivers/md/raid5.c:2757–2817, 2863–2877` 依据 `bi_status`、重试、坏块处理和当前降级情况决定后续动作。**ATA reset 日志本身不等于 MD 已把盘踢出阵列。** 其他阵列实现要看各自的错误策略。
 
-## 8. 影响评估
-
-### 8.1 对阵列/业务的影响
-
-- **短时影响：**
-  - 整个 PMP 端口被 freeze；
-  - 同 PMP 下所有盘 I/O 停顿；
-  - 正常盘即使没坏，也可能因命令超时/EH 出现错误返回。
-- **放大影响：**
-  - 正常盘也被 reset / revalidate / probe，可能触发 SCSI rescan、UNIT ATTENTION、上层重试；
-  - 若多块盘属于同一 RAID/文件系统，阵列层可能同时看到多块成员盘异常，增加降级/踢盘风险。
-- **长尾影响：**
-  - `ata_eh_reset_timeouts[]` 单次复位最长可到 10s/10s/35s/5s 级别；
-  - 坏盘反复失败会走多轮 `link_fail` / `pmp_fail`，EH 可能持续数十秒甚至更久；
-  - 期间整个 PMP 下的业务盘都被阻塞。
-
-### 8.2 是否会导致数据错误？
-
-本文关注的是“异常盘超时导致 EH 扩大”，不是数据通路静默损坏。但风险在于：
-
-- 正常盘被一起 reset 会中断其 in-flight I/O；
-- 上层可能看到多盘同时错误/超时，极端情况下导致 RAID 多盘掉线；
-- 若不修复，只能依赖上层重试/冗余和硬件拆分来保证可用性。
-
----
-
-## 9. 本章小结
-
-1. **现象真实存在**：5.10.276 中，下游 fanout link 的 `AC_ERR_TIMEOUT` 会被传播到 host link，host link 因 timeout / FROZEN 带上 `ATA_EH_RESET`，触发 PMP reset；PMP reset 后所有 EDGE link 被设置为 `ATA_ALL_DEVICES + ATA_EH_RESET`，于是所有盘一起 reset/revalidate/probe。
-2. **关键代码位置：**
-   - 超时标记与冻结：`libata-eh.c:617-638`
-   - 下游 timeout 传播：`libata-eh.c:2031-2033`
-   - host link 最后 autopsy：`libata-eh.c:2089-2093`，以及 `libata-eh.c:2015-2017`
-   - PMP reset 分支：`libata-pmp.c:792-801`
-   - 全端口打标：`libata-pmp.c:803-809`
-   - 下游逐 link 恢复：`libata-pmp.c:1009-1010`、`libata-eh.c:3610-3623`
-   - 失败升级：`libata-eh.c:2787-2791`、`libata-pmp.c:1082-1109`
-3. **上游设计原因**：timeout 信息不足、PMP 状态/SError 不可信、历史 PMP quirk 多、共享端口统一 freeze/reset 模型简单安全，因此选择保守全 PMP reset。
-4. **可改进点**：在 host/PMP 仍健康时，仅恢复出错 fanout link；任何不确定/失败场景再回退全 PMP reset。这需要谨慎处理 host 端口解冻与控制器清理，具体方案见 [02-targeted-fix-design.md](02-targeted-fix-design.md)。
+要验证复位范围，应把 `scsi:scsi_dispatch_cmd_timeout`、`libata:ata_eh_link_autopsy_qc` 和 `libata:ata_eh_link_autopsy` 与实际复位回调的目标及返回值对齐。现有事件记录的是超时或分析结果，不能单独证明物理动作。具体采样与验收见[方案复核](02-targeted-fix-design.md)。

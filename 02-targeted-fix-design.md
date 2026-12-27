@@ -1,610 +1,146 @@
-# 02 定向补丁方案：PMP 单 fanout link 超时只恢复单链路
+# 02 · 定向恢复方案复核：什么条件下可以只复位一块盘？
 
-> **目标内核：** Linux 5.10.276  
-> **目标场景：** AHCI HBA + SATA PMP，PMP 下挂多颗盘；其中一颗盘命令超时，其他盘正常  
-> **方案性质：** 定向优化补丁（非主线既有功能），第一版建议仅对 AHCI opt-in，失败自动回退原全 PMP reset  
-> **结论：** 技术上可行，属于中等复杂度、错误路径敏感型改动；建议先在真实硬件上以开关形式验证，再考虑扩大范围。
+[总览](README.md) · [原始问题与源码时序](01-problem-analysis.md)
 
----
+**评审结论：初版方案不可直接实施。** Linux 5.10.276 已具备按 PMP 下游端口寻址和复位的能力。能否在真实超时后安全使用这项能力，取决于主控、PMP 和固件能否在不复位上游的情况下，使旧命令停止影响总线。现有证据只支持开展受限实验。本文没有已运行的补丁或实测收益。
 
-## 1. 目标与非目标
+## 1. 先用一块正常盘检验旧方案
 
-### 1.1 目标
+设 `.01` 的读命令超时，`.00` 健康，端口已冻结，正常运行时未设置 `NO_AUTOPSY`。假设旧方案完全成功地阻止了超时上报，主机也没有别的错误。沿 `.00` 执行一次：
 
-当 PMP 下某个 fanout link 超时，但满足以下条件时：
+| 时间顺序 | `.00` 的状态 | 旧方案能否阻止 |
+| --- | --- | --- |
+| 进入 `ata_eh_autopsy()` | 没有失败 QC，初始 `action = 0` | 此时没有需要清除的错误 |
+| `libata-eh.c:1944–1954` | 读 PSCR 被 `libata-core.c:1524–1528` 拒绝，得到 `RESET`、`probe_mask`、`AC_ERR_OTHER` | 不能。旧方案在后面的 `recover()` 才解冻 |
+| `libata-eh.c:2015–2017` | `FROZEN` 对 `.00` 也成立，再次设置 `RESET` | 不能。旧条件只对主机链路例外 |
+| 假设跳过主机复位且产品 ID 验证成功 | `.00` 之前的 `RESET` 仍在 | 跳过一处 `\|=` 不会撤销早先的动作 |
+| `libata-eh.c:3375–3405, 3598–3623` | `.00` 有已启用设备，`ata_eh_skip_recovery()` 通常返回 0，进入 `ata_eh_reset()` | **正常盘仍被要求复位** |
 
-- host link 自身没有错误（没有 host link failed qc、没有 host SError/protocol/internal 错误、没有 SCR 读取失败、没有 hotplug/BAD_PMP 等）；
-- PMP 本身仍能响应（GSCR/PSCR 访问正常）；
-- HBA 控制器可以安全清理挂死命令并解冻端口；
+![原始路径、初版反例与候选路径对照](images/fig3-before-after.svg)
 
-则恢复流程应当：
+这也是为什么不能在恢复阶段统一清空正常盘的 `action`、`err_mask` 或 `probe_mask`。这些字段还合并了中断、热插拔和其他真正的错误请求，届时已难以按来源拆分。若提前解除冻结却保留读 PSCR 失败产生的 `AC_ERR_OTHER`，默认动作判断还可能要求 `REVALIDATE`（`libata-eh.c:2015–2020`）。
 
-1. 冻结整个端口后，先清理 HBA 上挂死的命令并解冻；
-2. 只对出错的 fanout link 执行 reset / revalidate / probe；
-3. **不 reset PMP host link**；
-4. **不给正常 fanout link 设置 `ATA_EH_RESET` / `ATA_ALL_DEVICES`**；
-5. 其他正常盘不被 reset、不被 revalidate、不被重新探测。
+## 2. 第二个障碍：下一条命令发给谁？
 
-### 1.2 非目标 / 明确限制
+旧建议的顺序是 `ahci_kick_engine()` → `thaw` → PMP READ 产品 ID → 复位故障盘。风险出现在发出第一条管理命令时：**主机已重启引擎，故障盘可能仍在执行之前的命令。**
 
-- 不能消除共享端口在 EH 期间的阻塞：EH 期间其他盘仍可能被冻结/等待，只是不会被 reset/revalidate；
-- 不能解决“故障盘导致 PMP 本身挂死”的情况：PMP READ/WRITE 命令都超时时，仍然必须回退全 PMP reset；
-- 第一版不追求支持所有 HBA 驱动，也不追求复杂 FBS 并发场景的完美隔离；
-- 不能替代硬件拓扑隔离：要求完全零影响时仍应使用独立 HBA 端口或 SAS Expander。
+| 已知事实 | 对方案的约束 |
+| --- | --- |
+| `ahci_freeze()` 仅屏蔽端口 IRQ，`ahci_thaw()` 会清中断状态并重新开中断（`libahci.c:2061–2084`） | 在任何清状态操作前保存错误证据；屏蔽 IRQ 不能当作 DMA 已停 |
+| `ahci_kick_engine()` 停引擎、尝试 CLO、重启；即使若干失败分支也经过 `out_restart`（`libahci.c:1324–1367`） | 必须检查实际控制器状态和返回值。CLO 清除 `PxTFD.STS.BSY/DRQ`，不承担取消磁盘命令的职责 |
+| `PxCMD.ST` 从 1 变 0 会清 `PxCI` 和 `PxSACT`；旧命令的 D2H FIS 仍可能迟到 | 停机后看到位图为零，不能倒推停机前没有在途请求。需要停机前快照及旧响应隔离证据 |
+| 内部命令使用硬件槽 0，临时替换部分活动状态；完成路径把硬件 bit 0 映射到内部 tag（`libata-core.c:1530–1547`、`libata-sata.c:651–685`） | 复用槽 0 前，必须排除旧传输、迟到完成和错误归属混淆。不能手工清软件位图或释放失败 QC 来模拟完成 |
+| `sata_pmp_revalidate_quick()` 仅读取并比较 `GSCR_PROD_ID`（`libata-pmp.c:729–749`） | 只能说明这次管理读成功、产品 ID 相同；不能证明所有 PSCR 正常、设备未替换或旧命令已经终止 |
 
----
+规范依据：[Intel AHCI 1.3.1](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/serial-ata-ahci-spec-rev1-3-1.pdf) §3.3.7、§3.3.13–14、§9.1–9.2、§10.4.1。§9.2 的 CLO 用例是为 PMP 枚举时发送软件复位做准备。§10.4.1 专门讨论了停启引擎后可能迟到的 FIS。
 
-## 2. 修复前后流程对比
+### FBS 的设备错误与无响应超时要分开
 
-![图 3 修复前后 EH 路径对比](images/fig3-before-after.svg)
+`libahci.c:1720–1750, 1819–1829` 中，FBS 启用且 `PxFBS.SDE` 有效、`DWE` 指向可用端口时，AHCI 有机会通过 `ata_link_abort()` 和 `ahci_fbs_dec_intr()` 处理特定设备错误。需要冻结的中断仍优先冻结端口。**纯计时器超时不自动产生 SDE/DWE 证据**，不能猜测 `DWE`、强写 `DEC`，也不能在故障后关闭 FBS 就假定其他盘原本没有在途命令。
 
-### 2.1 原问题流程回顾
+AHCI §9.3.1.1.2、§9.3.6.1–2 区分了设备特定错误和非设备特定错误；后者要求处理整个端口的命令，并复位出错时有命令在途的设备。§9.3.7–9 还限制了 FBS 下读取任务文件、发送复位及切换模式的方式。第一版实验排除 FBS。
 
-```text
-下游 fanout link 超时
-→ 整个 ata_port freeze
-→ 出错 fanout link 标记 RESET
-→ timeout 被传播到 host link err_mask
-→ host link 最后 autopsy 也带上 ATA_EH_RESET
-→ sata_pmp_eh_recover_pmp() reset HBA↔PMP 链路
-→ 对所有 EDGE link 设置 ATA_ALL_DEVICES + ATA_EH_RESET
-→ 所有下游盘一起 reset / revalidate / probe
+## 3. 先决定是否值得改内核
+
+| 现场主要耗时或故障 | 优先行动 | 定向复位的预期价值 |
+| --- | --- | --- |
+| CBS 下故障盘占用链路，健康盘在首次超时前已经长时间排队 | 对齐请求下发与首次超时时间，检查盘内重试、固件、链路和供电 | 后续 EH 再快，也无法追回这段等待 |
+| 同一次 EH 反复复位上游、逐盘复查，正常盘重新就绪很慢 | 统计每轮、每条链路耗时及触发重试的原因 | 值得验证是否可少做上游及健康链路复位 |
+| 上游 PHY、主机总线、PMP 管理通道异常，或多个端口同时失去响应 | 先检查共享硬件；保留完整恢复 | 不具备安全缩小范围的证据 |
+| 业务要求在单盘故障期间其他盘持续接单 | 将冗余成员分散到独立主机端口，检查供电、背板和控制器共因 | 共享 `Scsi_Host` 的 EH 仍暂停新请求，单链路复位无法提供此保证 |
+
+## 4. 候选实验：在分析前判断，保留原恢复路径
+
+![候选恢复的准入条件、设备复位、验证和升级路径](images/fig4-fix-decision.svg)
+
+**以下是待验证的设计约束。** 若硬件文档或台架验证无法证明下一步安全，应停止定向尝试。首个交付物应是只记录状态的观测补丁，不改变恢复决策。
+
+### 4.1 在状态被修改之前收集证据
+
+1. 在 `ata_scsi_cmd_error_handler()` 确认超时且持有 `ap->lock` 时记录来源、原有冻结状态、命令类型、软件及硬件 tag、目标 `link->pmp`。区分 SCSI 超时、fast drain、管理命令失败和先前的中断错误。保留原子标记 `FAILED` 和冻结的顺序。
+2. 在 AHCI 清中断、停引擎或改变 FBS 之前保存可用的 `PxIS/PxSERR/PxSSTS/PxCMD/PxTFD/PxCI/PxSACT/PxFBS` 和各链路 QC 状态。区分原始 IRQ 快照和稍后 EH 快照；寄存器读取并非原子，冲突或无法判断时退出候选路径。
+3. `libata-eh.c:677–696` 在每轮初始化时清零 `eh_context`，复制 `eh_info` 后清空原字段。设计应把来源随本轮快照传递，在 `sata_pmp_error_handler()` **调用 `ata_eh_autopsy()` 之前**完成准入。不能提前把标志写入将被清零的结构，也不能只看 `ehc->i.dev == NULL`。
+
+**核对 QC 时有两个容易漏掉的地方。** 正常完成路径的 `ata_qc_from_tag()` 会过滤已标记 `FAILED` 的命令，恰好会漏掉超时目标。`ata_qc_for_each_raw()` 能看到失败的普通 QC，但循环范围不包含 `ATA_TAG_INTERNAL`。要在锁内核对原始 QC 的活动位、失败位及目标，另查内部槽和 `ap->qc_active`（`include/linux/libata.h:112, 1569–1570, 1743–1764`）。冻结时 NCQ 错误分析也会直接返回（`libata-sata.c:1447–1449`）。
+
+### 4.2 首版实验的全部准入条件
+
+- 默认关闭，仅限已验证的 AHCI 控制器、PMP 型号和固件组合。必须确认从出错前就处于 CBS，运行状态与寄存器一致。
+- 只考虑一条普通、非 NCQ、非写入的 ATA 磁盘读命令。它仍由 EH 持有，唯一目标明确；软件活动集合、硬件槽位与事件历史可核对，排除其他未结命令、内部命令、写、FLUSH、TRIM 和 ATAPI。
+- 无既有冻结原因、独立复位请求、主机或其他链路错误、热插拔、拓扑变化、挂起/恢复、卸载或新一轮 EH 请求。主机 PHY 在线且证据一致。仅凭 `SError == 0` 不足以通过。
+- 确认 PMP 的 PHY 事件通知在故障前已关闭，且能检测拓扑变化。原版在处理下游复位前会先关闭 NOTIFY，以免干扰复位（`libata-pmp.c:987–1001`）。把 SRST 提到分析前就失去了这一步保护，而冻结时又无法通过普通 PMP WRITE 关闭它。状态不明或通知仍开启时退出实验。
+- 目标支持经过验证的定向复位；排除 `ATA_LFLAG_NO_SRST`、需要特殊枚举的 PMP、禁用端口及会额外处理禁用链路的拓扑。核对 `libata-pmp.c:378–490, 864–900`。如果现场主要为 FBS 或 NCQ 工作负载，该实验可能覆盖不到实际故障，先统计命中率。
+
+**举例：** `sata_pmp_quirks()` 对 `1095:3726/3826` 的前五个盘位和 `197b:0562/2352/0325` 的所有下游链路设置了 `NO_SRST`。`1b4b:9705` 的端口 5 被禁用，原恢复流程对禁用链路另有硬复位处理。这些组合都不符合上述首版条件。这里用的是 PMP 的 GSCR 厂商和设备 ID，不能用主机控制器的 PCI ID 代替。
+
+### 4.3 先让旧命令退出，再考虑访问 PMP
+
+**研究方向：** 对支持该序列的 CBS 组合，在保留 EH 所有权、阻止普通 I/O 和隔离普通中断完成路径的条件下，验证能否通过指向原下游端口的轮询 SRST，让目标设备放弃旧命令。先核验停机、DMA、命令槽、旧 FIS 及控制器复位时序。若无法安全复用轮询命令槽，直接走原恢复，连尝试性管理读也不发。
+
+按 AHCI §3.3.7、§10.4.1，发 SRST 前应排除其他命令，清 `PxCMD.ST` 并等待 `PxCMD.CR=0`。如果需要且支持 CLO，只能在准备重新启动引擎时置位，必须等 CLO 自清才可置 `ST=1`。发出复位前还要确认 `BSY/DRQ` 已清。规范明确提示旧 FIS 可能迟到，故这些寄存器条件本身仍不足以证明安全。
+
+这条路径有三个需要专门解决的实现问题：
+
+1. **复位前不能依赖普通 PMP READ。** 下游硬复位要写 PSCR，端口冻结时该路径不可用。`ata_std_prereset()` 在软复位前可能调用 `sata_link_resume()`；`ata_wait_ready()` 的 `-ENODEV` 分支也可能查询下游链路（`libata-core.c:3476–3483, 3542–3566`）。不能直接在冻结状态套用整套通用复位流程。
+2. **轮询 SRST 本身也使用槽 0。** `sata_srst_pmp()` 对下游返回 `link->pmp`，对支持 PMP 的主机链路返回控制端口 15（`include/linux/libata.h:1464–1469`）。`ahci_exec_polled_cmd()`、`ahci_do_softreset()`（`libahci.c:1369–1488`）提供寻址和 FIS 序列参考，但原实现对部分 kick 失败只告警，第二个 FIS 以零等待发出。候选路径必须确认两段 FIS 的时序、完成归属、设备就绪及错误状态；不能单凭函数返回 0 认定隔离成功。
+3. **解冻有前提。** 在确认旧传输已被安全终止、复位完成且未出现独立故障后，按原锁规则恢复 EH 内部命令能力。先核对 PMP 身份、目标 PSCR、通知及其他链路的变化，再完成分析与核验。不得绕过 `ata_exec_internal_sg()` 的冻结检查，不能在持有自旋锁时等待硬件。
+
+### 4.4 与原有 EH 合并
+
+| 接入点 | 候选成功时的要求 | 失败处理 |
+| --- | --- | --- |
+| `ata_eh_autopsy()` 之前 | 在读取下游 SError 前已具备安全访问条件。只有能证明属于本次单盘事件时，才允许对该来源作例外 | 未准入走原流程；若控制器已被改变，保存证据、恢复安全隔离状态并明确请求主机恢复 |
+| `ata_eh_link_autopsy()` | 保留故障 QC 的错误及重试判断。仅对本轮已隔离的目标抑制超时上报。独立的 HSM、总线、热插拔或其他链路异常继续有效 | 不得清空整个主机或其他链路的掩码。出现新错误时放弃局部成功结论 |
+| 目标复位与核验 | 已做的 SRST 要与 `ata_eh_reset()` 的分类、`DID_RESET`、`postreset`、LPM、`REVALIDATE` 和传输模式恢复衔接。不能因旧 QC 的超时再无意触发第二次硬复位 | 无法完整衔接或目标不就绪，升级主机恢复；不能用“已复位”标志伪造成功 |
+| `sata_pmp_eh_recover()` | 保留 PMP 核验、NOTIFY 管理及适用的 `GSCR_ERROR` 检查。健康链路不因本次超时新增 ATA reset/probe/revalidate | 产品 ID 读取失败、PSCR 访问失败、新事件或局部恢复超时，交还原 PMP 恢复逻辑 |
+| `ata_eh_finish()` 与 SCSI 收尾 | 失败 QC 只处理一次，保留原重试和错误上报语义。检查重扫及队列恢复 | 保留新的 `eh_info` 与 `EH_PENDING`，禁止同一故障在重试或重复 EH 中无限进入实验路径 |
+
+这里还需要处理两个具体的状态冲突：
+
+- **谁提出了复位请求？** `ata_eh_speed_down()` 可能根据错误历史降速并另行请求复位（`libata-eh.c:1831–1857, 2044`）。若目标还有这种请求，提前做的 SRST 不能抵消它。`ata_eh_about_to_do()` 和 `ata_eh_done()` 分别清理 `eh_info` 和 `eh_context.i`（`libata-eh.c:1269–1321`），不得用它们一并清掉新事件。
+- **提前获得的设备类别能否传到核验阶段？** `ata_eh_recover()` 在每轮重试前会把 `ehc->classes[]` 重置为 `ATA_DEV_UNKNOWN`（`libata-eh.c:3606–3607`），后续 `ata_dev_revalidate()` 又使用该字段（`libata-eh.c:2946–2948`）。必须有本轮独立保存、核对并交接 SRST 结果的机制，拓扑改变或重试时作废。
+
+建议每次故障最多做一次有时限的局部尝试，计入整体恢复预算。失败后不重复运行有副作用的分析、完成或重试记账。若已经改变引擎状态，回退前必须确保轮询命令不再与普通完成路径竞争、旧 DMA 缓冲区仍由驱动持有；无法建立安全交接时，禁止恢复普通派发，交由控制器故障处理。**一旦进行了上游复位，保留 `libata-pmp.c:803–809` 的全端口扫描。** 回退也可能失败，最终仍可能禁用设备或脱离 PMP。
+
+### 4.5 成功时能改变什么
+
+以 `.01` 为例，只有上述约束全部满足，才预期 `.15` 无 COMRESET、`.00/.02/.03` 无本次超时引出的 ATA 复位，`.01` 完成目标复位与核验后按原规则处理失败读。仍须单独测量：
+
+- **业务停顿**：SCSI 恢复状态在 libata 解冻后仍可能持续。
+- **SCSI 重扫**：`libata-eh.c:2960` 调度端口级工作，`libata-scsi.c:4705–4717` 遍历所有已启用设备。若要限制重扫范围，需要另行设计，不能全局取消工作项。
+- **反复失效**：故障盘可能在下一条读命令上再次超时。永久隔离、盘位断电或阵列摘盘需要另行评估冗余度、写入状态、热插拔及重新接入策略。首版不自动摘盘。
+
+## 5. 验证计划与停止条件
+
+### 5.1 先获得可复核的基线
+
+在隔离测试机使用可丢弃数据，保留原内核启动项。记录 HBA PCI ID、PMP VID/DID 与固件、各盘序列号映射、内核配置、FBS/NCQ 实际状态、队列深度和超时配置。对照原版、仅观测版、实验开关关闭及开启四种情况。
+
+| 采样位置 | 记录内容 |
+| --- | --- |
+| SCSI 与块层 | 每盘请求开始、派发、超时和最终完成状态，健康盘相邻完成的最大间隔、P99.9 延迟、阵列成员状态 |
+| EH 分析前后 | 同一事件编号下的端口、PMP 号、QC/tag、原始 `err_mask/serror`、冻结来源、每轮 `action/probe_mask` 及变化原因 |
+| 实际动作 | `ata_eh_reset()`、`ahci_do_hardreset()`、`sata_link_hardreset()`、`ahci_do_softreset()`、`ata_dev_revalidate()`、`ata_scsi_dev_rescan()` 的目标、开始/结束及结果。包括绕过通用 reset 循环的禁用链路处理 |
+| 硬件与收尾 | 必要时用 SATA 分析仪核对上游 COMRESET、目标 SRST、迟到 FIS；核对 DMA、IRQ、tag、QC 完成次数、端口解冻、SCSI 队列恢复与数据校验 |
+
+可先查看测试机已有事件（只读；依赖 tracefs 及内核配置）：
+
+```bash
+grep -E '^(libata:ata_eh_link_autopsy(_qc)?|scsi:scsi_dispatch_cmd_timeout|block:block_rq_(issue|complete))$' \
+  /sys/kernel/tracing/available_events
 ```
 
-### 2.2 修复后目标流程
-
-```text
-下游 fanout link 超时
-→ 整个 ata_port freeze
-→ 仅出错 fanout link 标记 RESET；host link 只记录“下游超时”标记，不污染 err_mask
-→ host link 无自身错误 → 不要求 host link reset
-→ 清理 HBA engine 挂死命令（AHCI: ahci_kick_engine）+ 解冻端口
-→ PMP quick revalidate 确认 PMP 仍可访问
-→ 只对出错 fanout link 做 reset / revalidate
-→ 正常盘保持原样，不被 reset / revalidate / probe
-```
-
----
-
-## 3. 总体设计
-
-### 3.1 核心不变量
-
-补丁必须满足以下不变量：
-
-1. **下游 timeout 默认不等于 host/PMP 故障。**
-   - 下游 fanout link 仍需要恢复；
-   - 但不能无条件把 `AC_ERR_TIMEOUT` 写成 host link 的错误并触发 PMP reset。
-2. **host/PMP 是否 reset 必须基于 host 自身错误判断。**
-   - host link failed qc、host SError 异常、SCR 读取失败、hotplug/BAD_PMP、PMP 内部命令失败等，仍然走原全 PMP reset。
-3. **任何快速路径都必须有明确的失败回退。**
-   - HBA 清理失败、PMP quick revalidate 失败、fanout link 恢复失败、SCR/PSCR 访问失败，都回退原全 PMP reset。
-4. **正常 fanout link 不被打标。**
-   - 只有原 `eh_context` 中已有错误的 fanout link 才带 `ATA_EH_RESET`。
-5. **端口冻结状态必须有配对的解冻。**
-   - 快速路径清理完 HBA 后必须 `ata_eh_thaw_port(ap)`；
-   - 后续失败进入原 host reset 路径时，由 `ata_eh_reset()` 自己处理 freeze/thaw。
-
-### 3.2 三个组成部件
-
-| 部件 | 作用 |
-|---|---|
-| 新标志 `ATA_EHI_PMP_DOWNSTREAM_TIMEOUT` | 在 host link `eh_context.i.flags` 中记录“存在下游 fanout timeout”，替代把 `AC_ERR_TIMEOUT` 写入 host `err_mask` |
-| 新可选回调 `ops->pmp_host_recover(ap)` | 由 HBA 驱动提供“不清 PMP、只清理 host 控制器挂死命令”的能力；AHCI 用 `ahci_kick_engine()` 实现 |
-| 复用现有 `sata_pmp_eh_recover()` / `ata_eh_reset()` 逻辑 | 快速路径失败时自动落入原 `pmp_fail` / `link_fail` 全 PMP reset 兜底 |
-
----
-
-## 4. 详细改动方案
-
-### 4.1 `include/linux/libata.h`：增加标志和可选回调
-
-#### 新增 EH flag
-
-在 `ata_eh_info->flags` 的空闲位中新增：
-
-```c
-/* include/linux/libata.h，ata_eh_info->flags 区域 */
-ATA_EHI_PMP_DOWNSTREAM_TIMEOUT = (1 << 5), /* PMP 下游 fanout link 发生 timeout */
-```
-
-> 现有 `ATA_EHI_*` 中 bit 5 未被占用（bit 0 hotplug、bit 2 no_autopsy、bit 3 quiet、bit 4 no_recovery、bit 16+ 为 did_reset 等）。
-
-#### 新增可选 port op
-
-在 `struct ata_port_operations` 的 PMP 相关字段附近增加：
-
-```c
-/* include/linux/libata.h */
-int (*pmp_host_recover)(struct ata_port *ap);
-```
-
-语义：
-
-- 可选回调；
-- 仅在 `sata_pmp_eh_recover()` 判断可以走快速路径时调用；
-- 作用：**在不复位 PMP 的前提下**清理 HBA 上挂死的命令/engine 状态，使后续 PMP 内部命令可用；
-- 返回 `0` 表示成功，非 0 表示失败并回退全 PMP reset；
-- 未实现该回调的驱动保持原有行为（回退全 PMP reset）。
-
----
-
-### 4.2 `drivers/ata/libata-eh.c`：autopsy 不再把下游 timeout 直接污染 host link
-
-#### 改动 A：传播方式改为记录 flag
-
-原代码 `libata-eh.c:2031-2033`：
-
-```c
-/* propagate timeout to host link */
-if ((all_err_mask & AC_ERR_TIMEOUT) && !ata_is_host_link(link))
-        ap->link.eh_context.i.err_mask |= AC_ERR_TIMEOUT;
-```
-
-改为：
-
-```c
-/* 记录下游 timeout，不在 host err_mask 中冒充 host 自身错误 */
-if ((all_err_mask & AC_ERR_TIMEOUT) && !ata_is_host_link(link))
-        ap->link.eh_context.i.flags |= ATA_EHI_PMP_DOWNSTREAM_TIMEOUT;
-```
-
-变化点：
-
-- 保留“host link 知道下游发生过 timeout”的信息，用于后续决策/日志；
-- 不再让 `ata_eh_link_autopsy(&ap->link)` 把下游 timeout 当作 host 自身 `err_mask`。
-
-#### 改动 B：host link 的 frozen 触发条件加快速路径判断
-
-原代码 `libata-eh.c:2014-2017`：
-
-```c
-/* enforce default EH actions */
-if (ap->pflags & ATA_PFLAG_FROZEN ||
-    all_err_mask & (AC_ERR_HSM | AC_ERR_TIMEOUT))
-        ehc->i.action |= ATA_EH_RESET;
-```
-
-建议改为概念上如下逻辑（实际提交需整理变量命名）：
-
-```c
-bool pmp_host = sata_pmp_attached(ap) && ata_is_host_link(link);
-bool pmp_fast_possible = pmp_host &&
-                         (ehc->i.flags & ATA_EHI_PMP_DOWNSTREAM_TIMEOUT) &&
-                         !ehc->i.dev; /* host link 没有自己的 failed qc */
-
-/* enforce default EH actions */
-if ((ap->pflags & ATA_PFLAG_FROZEN && !pmp_fast_possible) ||
-    (all_err_mask & (AC_ERR_HSM | AC_ERR_TIMEOUT)))
-        ehc->i.action |= ATA_EH_RESET;
-```
-
-需要保证的边界：
-
-- **host link 自己有 failed qc**：`ehc->i.dev` 非空，`pmp_fast_possible == false`，仍然 reset host；
-- **host SCR 读取失败**：前面 `libata-eh.c:1949-1953` 已经设置 `action |= ATA_EH_RESET` / `err_mask |= AC_ERR_OTHER`，不受这里影响；
-- **host SError 异常**：前面 `ata_eh_analyze_serror()` 已设置 `action`，仍 reset host；
-- **host hotplug / BAD_PMP**：`action` 已由驱动/中断路径设置，仍 reset host；
-- **只有下游 timeout 且 host link 自身干净**：`pmp_fast_possible == true`，不再因 `ATA_PFLAG_FROZEN` 给 host link 加 `ATA_EH_RESET`。
-
-> 注意：这里只是不让 host link 自动带 RESET，真正的快速路径还需要在 `sata_pmp_eh_recover()` 中确认 HBA 可以清理并解冻端口；如果清理失败，会重新给 host link 加 RESET 回退。
-
----
-
-### 4.3 `drivers/ata/libata-pmp.c`：增加快速恢复决策和回退
-
-#### 改动 A：在 `sata_pmp_eh_recover()` 进入 recover_pmp 前处理 host 状态
-
-位置：`drivers/ata/libata-pmp.c:942-1012`，重点在 `retry:` 标签之后、调用 `sata_pmp_eh_recover_pmp()` 之前。
-
-伪代码：
-
-```c
- retry:
-        /* PMP attached? */
-        if (!sata_pmp_attached(ap)) {
-                ...
-        }
-
-        /*
-         * 快速路径：
-         *  - host link 自身没有错误，只是下游 fanout link timeout；
-         *  - 端口被 timeout 路径 freeze，需要先清理 HBA 命令并解冻；
-         *  - 如果驱动没有 pmp_host_recover，或清理失败，则回退全 PMP reset。
-         */
-        if ((pmp_ehc->i.flags & ATA_EHI_PMP_DOWNSTREAM_TIMEOUT) &&
-            !(pmp_ehc->i.action & ATA_EH_RESET)) {
-                if (ap->pflags & ATA_PFLAG_FROZEN) {
-                        if (!ops->pmp_host_recover ||
-                            ops->pmp_host_recover(ap)) {
-                                pmp_ehc->i.action |= ATA_EH_RESET;
-                        } else {
-                                ata_eh_thaw_port(ap);
-                        }
-                }
-        }
-
-        /* recover pmp */
-        rc = sata_pmp_eh_recover_pmp(ap, ops->prereset, ops->softreset,
-                                     ops->hardreset, ops->postreset);
-        if (rc)
-                goto pmp_fail;
-```
-
-关键点：
-
-- 如果 `pmp_ehc->i.action` 已经有 `ATA_EH_RESET`（host 自身错误 / hotplug / 驱动设置），**完全不走快速路径**；
-- 快速路径成功清理后立即解冻端口，这样 `sata_pmp_eh_recover_pmp()` 里的 `sata_pmp_revalidate_quick()` 才能通过 `ata_exec_internal()` 发 PMP READ 命令；
-- 如果驱动没有 `pmp_host_recover` 回调，直接给 `pmp_ehc->i.action` 加 `ATA_EH_RESET`，保持原全 PMP reset 行为；
-- 如果 `pmp_host_recover` 返回失败（例如 AHCI 没有 CLO、engine 停不下来），同样回退全 PMP reset。
-
-#### 改动 B：快速路径下 `sata_pmp_eh_recover_pmp()` 不 reset PMP
-
-`pmp_ehc->i.action` 没有 `ATA_EH_RESET` 时，`sata_pmp_eh_recover_pmp()` 本来就不会进入 PMP reset 分支（`libata-pmp.c:792-809`），而是执行：
-
-```c
-/* libata-pmp.c:812-818 */
-if (ehc->i.action & ATA_EH_REVALIDATE)
-        rc = sata_pmp_revalidate(dev, ehc->classes[0]);
-else
-        rc = sata_pmp_revalidate_quick(dev);
-```
-
-`sata_pmp_revalidate_quick()` 会读取 PMP GSCR PROD_ID，验证 PMP 仍然可访问：
-
-- 成功：返回 0，清除 `ehc->i.flags = 0`（`libata-pmp.c:847-848`），继续走只恢复 fanout link 的路径；
-- 失败：`sata_pmp_eh_recover_pmp()` 会走 `tries` 重试并设置 `ehc->i.action |= ATA_EH_RESET; goto retry;`，下一次重试时 `pmp_ehc->i.action` 带 RESET，自动回到原全 PMP reset 路径。
-
-#### 改动 C：后续 `ata_eh_recover()` 只恢复出错 fanout link
-
-快速路径成功后，`sata_pmp_eh_recover()` 继续调用：
-
-```c
-/* libata-pmp.c:1009-1010 */
-rc = ata_eh_recover(ap, ops->pmp_prereset, ops->pmp_softreset,
-                    ops->pmp_hardreset, ops->pmp_postreset, &link);
-```
-
-因为：
-
-- PMP reset 分支没有执行，第 6 步的批量打标（`libata-pmp.c:804-809`）没有发生；
-- 只有原来出错的 fanout link 在 `eh_context.i.action` 中带 `ATA_EH_RESET`；
-- 其他健康 fanout link 的 `action` 为 0；
-
-所以 `ata_eh_recover()` 的 reset 循环（`libata-eh.c:3611-3623`）只会 reset 出错 fanout link，正常 link 在 “the rest” 循环中不会触发 revalidate/probe（`ata_eh_revalidate_and_attach()` 的 per-dev action 为 0）。
-
-#### 改动 D：失败升级策略
-
-保留现有兜底：
-
-- fanout link reset 失败 → `ata_eh_recover()` 返回错误 → `link_fail`：
-  - `sata_pmp_handle_link_fail()` 若还有重试次数，设置 `pmp_ehc->i.action |= ATA_EH_RESET; goto retry;` → 全 PMP reset；
-  - 若 link 已被 disable，继续走 `pmp_fail` 重试 PMP reset，最多 `ATA_EH_PMP_TRIES = 5` 次后 detach PMP。
-- 后续可做第二阶段优化：如果确认 PMP 本身健康而只是单个 fanout link 彻底坏了，可以在 disable 该 link 后不再复位 PMP；但第一版建议先保留原兜底，降低风险。
-
----
-
-### 4.4 `drivers/ata/libahci.c`：实现 AHCI 的 host recover 回调
-
-#### 新增回调实现
-
-建议实现：
-
-```c
-static int ahci_pmp_host_recover(struct ata_port *ap)
-{
-        struct ahci_port_priv *pp = ap->private_data;
-        int rc;
-
-        /*
-         * FBS 场景第一版策略：
-         *  - 如果 FBS 已开启，先关闭 FBS，避免多端口并发在途命令；
-         *  - 关不掉则返回错误，回退全 PMP reset；
-         *  - 清理完成后，ahci_error_handler() 末尾已有重新开启 FBS 的逻辑。
-         */
-        if (pp->fbs_enabled) {
-                ahci_disable_fbs(ap);
-                if (pp->fbs_enabled)
-                        return -EIO;
-                pp->fbs_last_dev = -1;
-        }
-
-        /*
-         * 只清理 HBA engine / CLO / 重启 engine，
-         * 不写 PxSCTL.DET，不对 host↔PMP 链路发 COMRESET。
-         */
-        rc = ahci_kick_engine(ap);
-        if (rc)
-                return rc;
-
-        return 0;
-}
-```
-
-在 `ahci_ops` 中注册：
-
-```c
-struct ata_port_operations ahci_ops = {
-        ...
-        .pmp_softreset         = ahci_softreset,
-        .pmp_host_recover      = ahci_pmp_host_recover,
-        .error_handler         = ahci_error_handler,
-        ...
-};
-```
-
-#### 为什么用 `ahci_kick_engine()`
-
-`ahci_kick_engine()`（`drivers/ata/libahci.c:1324-1367`）本来就被 `ahci_do_softreset()` 用于软复位前清理挂死/繁忙的 engine：
-
-```c
-int ahci_kick_engine(struct ata_port *ap)
-{
-        ...
-        /* stop engine */
-        rc = hpriv->stop_engine(ap);
-        ...
-        /* need to do CLO? always do CLO if PMP is attached (AHCI-1.3 9.2) */
-        busy = status & (ATA_BUSY | ATA_DRQ);
-        if (!busy && !sata_pmp_attached(ap)) {
-                rc = 0;
-                goto out_restart;
-        }
-
-        if (!(hpriv->cap & HOST_CAP_CLO)) {
-                rc = -EOPNOTSUPP;
-                goto out_restart;
-        }
-
-        /* perform CLO */
-        ...
-        /* restart engine */
- out_restart:
-        hpriv->start_engine(ap);
-        return rc;
-}
-```
-
-它的优点：
-
-- 对挂载 PMP 的端口会强制执行 CLO（Command List Override），用于清掉卡住的命令列表/状态；
-- 只操作 HBA engine，不会发 COMRESET，不会复位 PMP；
-- 如果控制器不支持 CLO 或 stop engine 失败，返回错误，正好让上层回退全 PMP reset。
-
-#### FBS 注意事项
-
-- `ahci_pmp_attach()` 会自动尝试打开 FBS（`ahci_enable_fbs()`）；
-- FBS 打开时多个 fanout 端口可能有并发在途命令，EH 清理 HBA engine 时可能影响其他端口的在途命令；
-- 第一版推荐两种可选策略：
-  1. **保守策略（推荐默认）**：如果 `pp->fbs_enabled`，直接返回 `-EIO`，回退原全 PMP reset；或提供模块参数在启动时禁用 FBS，然后再启用快速路径；
-  2. **积极策略**：在 host recover 中先 `ahci_disable_fbs()` 再 `ahci_kick_engine()`，接受其他端口在途命令被中止，等主要路径验证稳定后再评估。
-- `ahci_error_handler()` 末尾已经有恢复 FBS 的代码（`libahci.c:2099-2110`）：
-
-```c
-if (sata_pmp_attached(ap) && ata_dev_enabled(ap->link.device)) {
-        struct ahci_port_priv *pp = ap->private_data;
-
-        if (pp->fbs_supported && !pp->fbs_enabled)
-                ahci_enable_fbs(ap);
-}
-```
-
-如果快速路径关闭了 FBS，这里会自动恢复。
-
----
-
-## 5. 修复后的完整恢复流程
-
-![图 4 定向补丁恢复决策流程](images/fig4-fix-decision.svg)
-
-### 5.1 正常快速路径（理想路径）
-
-1. 下游盘命令超时：
-   - `ata_scsi_cmd_error_handler()` 标记 `AC_ERR_TIMEOUT` / `ATA_QCFLAG_FAILED`；
-   - `__ata_port_freeze(ap)` 冻结整个 `ata_port`。
-2. `ata_eh_autopsy()`：
-   - 遍历 PMP fanout link；
-   - 出错 fanout link 因 timeout 设置 `ATA_EH_RESET`；
-   - 不再把 `AC_ERR_TIMEOUT` 写进 host `err_mask`，只在 host `eh_context.i.flags` 设置 `ATA_EHI_PMP_DOWNSTREAM_TIMEOUT`；
-   - host link 最后做 autopsy：没有自身错误，且快速路径标志存在，不因 `ATA_PFLAG_FROZEN` 被加 `ATA_EH_RESET`。
-3. `sata_pmp_eh_recover()`：
-   - 判断 `ATA_EHI_PMP_DOWNSTREAM_TIMEOUT` 且 `pmp_ehc->i.action` 无 `ATA_EH_RESET`；
-   - 端口处于 frozen，调用 `ahci_pmp_host_recover()` → `ahci_kick_engine()` 清 HBA 挂死命令；
-   - 成功后 `ata_eh_thaw_port(ap)` 解冻端口。
-4. `sata_pmp_eh_recover_pmp()`：
-   - 没有 `ATA_EH_RESET`，跳过 PMP host reset；
-   - 执行 `sata_pmp_revalidate_quick()` 读取 PMP GSCR PROD_ID，确认 PMP 仍可访问；
-   - 成功后清除 `eh_context.i.flags`。
-5. `ata_eh_recover(ap, pmp_* ops...)`：
-   - 只有出错 fanout link 带 `ATA_EH_RESET`，只对它执行 `ata_eh_reset()` / revalidate / probe；
-   - 正常 fanout link 的 `action == 0`，不 reset、不 revalidate。
-6. `ata_eh_finish()`：
-   - 重试或完成出错盘的 failed qc；
-   - 整个 EH 结束，端口正常服务。
-7. `ahci_error_handler()` 末尾：
-   - 如果快速路径关闭过 FBS，且 PMP 仍然存在，则恢复 FBS。
-
-### 5.2 回退路径（异常/不确定）
-
-以下任一情况触发原全 PMP reset：
-
-| 触发条件 | 触发位置 | 结果 |
-|---|---|---|
-| host link 自己有 failed qc（例如 PMP 设备自身命令超时） | `ata_eh_link_autopsy()` `ehc->i.dev != NULL` | `ATA_EH_RESET` 照常设置 |
-| host SError 异常 / host SCR 读取失败 | `ata_eh_analyze_serror()` 等 | `ATA_EH_RESET` 已设置，不走快速路径 |
-| host hotplug / BAD_PMP / host bus error | AHCI 中断/EH 入口 | `ATA_EH_RESET` 已设置，不走快速路径 |
-| HBA 驱动没有 `pmp_host_recover` 回调 | `sata_pmp_eh_recover()` | `pmp_ehc->i.action |= ATA_EH_RESET` |
-| `pmp_host_recover()` 失败（如无 CLO、engine 停不下来、FBS 关不掉） | `sata_pmp_eh_recover()` | 设置 `ATA_EH_RESET`，走原分支 |
-| `sata_pmp_revalidate_quick()` 失败（PMP 不响应） | `sata_pmp_eh_recover_pmp()` | `ehc->i.action |= ATA_EH_RESET; goto retry` |
-| 出错 fanout link reset 失败（SCR/PSCR 不可访问等） | `ata_eh_reset()` → `-ERESTART` → `link_fail` | `pmp_ehc->i.action |= ATA_EH_RESET; goto retry` |
-| PMP 多次恢复失败 | `pmp_fail` / `ATA_EH_PMP_TRIES` | 按原逻辑 detach/disable PMP |
-
-### 5.3 原问题链条如何被逐环拆掉
-
-| 原问题环节 | 修复后行为 |
-|---|---|
-| 下游 timeout 写入 host `err_mask` | 改为只设置 `ATA_EHI_PMP_DOWNSTREAM_TIMEOUT`，不再污染 host 错误 mask |
-| host link 因 timeout + FROZEN 被加 `ATA_EH_RESET` | host link 无自身错误时不再因 frozen 自动 reset |
-| `sata_pmp_eh_recover_pmp()` 复位 PMP | `pmp_ehc->i.action` 无 RESET，跳过 PMP reset，只做 quick revalidate |
-| `/* PMP is reset, SErrors cannot be trusted, scan all */` 批量打标 | 该分支不执行，不再给所有 EDGE link 设置 `ATA_ALL_DEVICES + ATA_EH_RESET` |
-| `ata_eh_recover()` 逐个 reset 所有下游盘 | 只有出错 fanout link 的 `action` 带 RESET，只恢复单链路 |
-| 正常盘被 revalidate/probe | 正常盘 `action == 0`，不 reset、不 revalidate、不 probe |
-
----
-
-## 6. 修复效果与残余影响
-
-### 6.1 能解决什么
-
-- 正常盘不再被 reset / revalidate / probe；
-- 不会因为一个盘的 timeout 触发 host link COMRESET 和全 PMP reset；
-- 阵列层不会同时看到同一 PMP 下多块成员盘被 reset/重扫；
-- 坏盘自身仍会被恢复；若坏盘彻底不可恢复，则按原逻辑 disable/detach。
-
-### 6.2 仍然存在什么
-
-| 残余影响 | 说明 | 是否可进一步优化 |
-|---|---|---|
-| EH 期间共享端口阻塞 | freeze 仍是端口级，其他盘 I/O 会停顿 | 架构限制，软件补丁无法彻底消除；FBS 下并发也受 EH 串行化影响 |
-| 坏 fanout link 复位耗时 | 若坏盘链路 reset 需要重试，按 `ata_eh_reset_timeouts[]` 可达 10s/10s/35s/5s，期间其他盘仍被阻塞 | 可做第二阶段：给 fanout fast path 更短超时/快速 offline 策略，但需谨慎评估误判 |
-| PMP/固件挂死 | PMP READ/WRITE 本身超时，软件无法只恢复单端口 | 回退全 PMP reset；硬件/固件选型问题 |
-| FBS 在途命令 | 清理 HBA engine 可能影响其他端口在途命令 | 第一版保守回退或关闭 FBS；后续再做 FBS 安全排空 |
-
-### 6.3 与“完全隔离”的差距
-
-- 如果业务要求“同一 PMP 下一颗盘故障，其他盘完全零延迟、零命令影响”，仅靠内核 EH 补丁做不到；
-- 必须从硬件拓扑上拆分：独立 AHCI 端口、独立 HBA 控制器、或具备按 PHY 隔离能力的 SAS Expander 方案。
-
----
-
-## 7. 可行性与工作量评估
-
-### 7.1 有利条件
-
-1. **libata 本身按 link 建模：**
-   - `ap->pmp_link[]`、每 link 独立 `eh_context`、独立 `action`；
-   - 非 timeout 的单盘错误目前已经只 reset 对应 fanout link，说明“按 link 恢复”是现有架构支持的方向。
-2. **per-PMP-link reset ops 已经存在：**
-   - `pmp_prereset` / `pmp_softreset` / `pmp_hardreset` / `pmp_postreset`。
-3. **AHCI 已有 engine 清理函数：**
-   - `ahci_kick_engine()` 支持 stop engine + CLO + start engine，且专门处理 PMP attached 时必做 CLO。
-4. **失败升级链路已经存在：**
-   - `sata_pmp_revalidate_quick()` 失败、fanout SCR 失败 `-ERESTART`、`link_fail`/`pmp_fail` 都可以作为兜底。
-5. **改动范围集中：**
-   - 只涉及 `include/linux/libata.h`、`drivers/ata/libata-eh.c`、`drivers/ata/libata-pmp.c`、`drivers/ata/libahci.c` 四个文件，第一版不需要改 SCSI 中层。
-
-### 7.2 主要风险
-
-| 风险 | 等级 | 说明 | 缓解措施 |
-|---|---|---|---|
-| HBA 清理不彻底导致命令状态错乱 | 高 | 只 thaw 不清理 engine 会残留 PxCI/命令槽 | 使用 `ahci_kick_engine()`，失败立即回退全 PMP reset |
-| FBS 并发在途命令 | 高 | 清理 engine 可能中止其他端口在途命令 | 第一版 FBS 开启时保守回退，或默认关闭 FBS 后再验证 |
-| 驱动差异 | 中高 | 不是所有 HBA 都有安全清理回调 | 回调 opt-in；未实现驱动保持原逻辑 |
-| PMP 固件/型号 quirk | 中高 | 个别 PMP 单端口 PSCR 操作本身不可靠 | quick revalidate + 原 `pmp_fail` 兜底；针对型号做白/黑名单 |
-| 错误路径回归 | 高 | 错误恢复代码难覆盖，测试成本高 | 真实 PMP 硬件 + 故障注入 + 回退场景测试 + 开关默认关闭 |
-| 维护成本 | 中 | 主线无此优化，5.10 已 EOL | 作为下游补丁维护，加版本/开关/文档 |
-
-### 7.3 可行性结论
-
-| 维度 | 评估 |
-|---|---|
-| 方案可行性 | **高**（逻辑上与现有 per-link 架构一致，AHCI 有现成 engine 清理基础） |
-| 第一版范围 | **AHCI + PMP + 非 FBS 或保守处理 FBS，opt-in + 失败回退** |
-| 代码规模预估 | 约 100～200 行（含注释/日志/开关），集中在 4 个文件 |
-| 原型时间 | 约 1～2 人日可出可编译原型（取决于环境） |
-| 稳定验证时间 | 约 1～2 周（依赖真实 PMP/坏盘注入/回归环境） |
-| 上生产建议 | 默认关闭，按 HBA/PMP 型号白名单开启，保留完整 fallback 和日志 |
-
----
-
-## 8. 分阶段实施建议
-
-### 阶段 1：MVP 原型（只做最安全路径）
-
-- 只支持 AHCI；
-- 只处理“下游 fanout timeout + host link 自身无错误 + 端口 frozen”；
-- 增加 `ATA_EHI_PMP_DOWNSTREAM_TIMEOUT` 与 `pmp_host_recover` 回调；
-- 使用 `ahci_kick_engine()` 清理 HBA，成功后 thaw；
-- PMP quick revalidate 成功则只 reset 出错 fanout link；
-- 其他任何异常自动回退原全 PMP reset；
-- 增加明确日志：
-  - `PMP fast recovery: skip host reset, recover only fanout port N`
-  - `PMP fast recovery failed (...), fallback to full PMP reset`
-
-### 阶段 2：完善失败处理与被隔离盘策略
-
-- 单盘恢复失败后，确认 PMP 仍健康时，只 disable/detach 该 fanout link，避免反复触发全 PMP reset；
-- 评估 `sata_pmp_eh_handle_disabled_links()` 对已 disable link 的处理，避免坏盘每次 EH 都被再次 hardreset 拉长延迟；
-- 评估给单 fanout link 设置更短的 fast-path 重试预算（需防止误判好盘）。
-
-### 阶段 3：FBS 与其他 HBA 驱动
-
-- FBS：设计安全的排空/中止策略，或在需要强隔离的场景默认关闭 FBS；
-- `sata_mv` / `sata_sil24` 等驱动按需实现 `pmp_host_recover`；
-- 上游社区化评估：整理 patch 与测试数据，确认是否适合做成可选 quirk/策略。
-
----
-
-## 9. 测试与验收方案
-
-### 9.1 测试环境
-
-- 真实 AHCI HBA + 带多下游端口的 SATA PMP（至少 2 颗盘，最好 4 颗）；
-- 一颗可控故障盘，或临时故障注入模块/补丁：让指定 fanout link 上某个 SCSI/ATA 命令超时；
-- 同 PMP 下正常盘持续跑 fio/顺序读写，记录错误与延迟；
-- 准备可回退测试：模拟 PMP 不响应、PSCR 读失败、HBA 清理失败。
-
-### 9.2 关键用例
-
-| 用例 | 操作 | 期望结果 |
-|---|---|---|
-| 单盘 timeout 快速路径 | 对 fanout port 1 注入命令超时，port 0/2 持续 I/O | 仅 `ataX.01` reset/revalidate；无 host link `ataX.15` hard reset；`ataX.00/.02` 无 reset/probe；正常盘无 SCSI error、不换盘符 |
-| host link 自身错误 | 注入 host link qc timeout / BAD_PMP / SError | 走原全 PMP reset，不回退快速路径 |
-| HBA 清理失败 | 模拟 `ahci_kick_engine` 失败 / 无 CLO | 自动设置 `ATA_EH_RESET` 回退全 PMP reset |
-| PMP quick revalidate 失败 | 模拟 PMP READ/GSCR 读取超时 | 自动回退全 PMP reset |
-| fanout PSCR 读取失败 | 模拟出错 fanout link `sata_scr_read()` 失败 | `ata_eh_reset()` 返回 `-ERESTART` → 回退全 PMP reset |
-| FBS 开关 | FBS on/off 分别跑单盘 timeout | 按第一版策略：FBS 不安全时回退全 PMP reset；关闭 FBS 或支持安全清理时走快速路径 |
-| 连续/交替超时 | port 1、port 2 交替注入超时 | 每次只恢复对应 link，不累积影响其他盘，无死锁 |
-| PMP 完全挂死 | 断开 PMP 上游/模拟 PMP 无响应 | 最终按原逻辑尝试恢复/disable/detach PMP，不长时间卡死 |
-| 阵列并发 | mdadm/业务 I/O + 故障注入 | 正常盘不因 reset 掉线；业务可感知短暂 stall，但无错误/降级扩大 |
-| 恢复后状态 | 检查 sysfs/dmesg | 端口已 thaw；FBS（若支持）恢复；无 `EH pending after 5 tries` |
-
-### 9.3 验收标准（建议）
-
-1. 正常快路径场景下：
-   - 同 PMP 其他正常 fanout link 的 EH reset 次数 = 0；
-   - 其他正常盘 SCSI error 次数 = 0；
-   - dmesg 无 host link（`.15`）`hard resetting link` / COMRESET；
-   - 只有出错 fanout link 出现 reset/revalidate 日志。
-2. 所有回退用例：
-   - 必须回到原全 PMP reset 行为；
-   - 无死锁、无永久 frozen、无 EH 无限循环；
-   - 最终端口可用或按原逻辑 disable/detach。
-3. 压力测试：
-   - 连续多轮故障注入不出现内存/引用计数/锁问题；
-   - 与模块卸载、系统 suspend/resume、热插拔组合无回归。
-
----
-
-## 10. 备选方案对比
-
-| 方案 | 隔离效果 | 成本 | 风险 | 适用场景 |
-|---|---|---|---|---|
-| 硬件拆分：独立 HBA 端口 / 多控制器 / SAS Expander | 最好，接近零相互影响 | 硬件成本 | 低 | 对可用性要求高、阵列关键业务 |
-| 本文定向补丁 | 中高：正常盘不被 reset/revalidate，但 EH 期间仍可能 stall | 中：需定制和维护内核补丁 | 中高：错误路径需充分验证 | 硬件无法改、已有 PMP 且能接受一定验证成本 |
-| 简单升级内核 | 无改善 | 低 | 低 | 不适用：主线仍保留全 PMP reset 逻辑 |
-| 调大 SCSI timeout | 仅减少误超时概率，不改变 EH 行为 | 低 | 坏盘检测更慢 | 仅作临时缓解 |
-| 监控/提前下线坏盘 | 减少触发概率，无法避免首次故障影响 | 低 | 依赖预测准确性 | 所有方案的辅助措施 |
-
----
-
-## 11. 结论
-
-- **可以做定向补丁**，本质是让 libata EH 在“下游单盘 timeout、host/PMP 仍健康”的情况下只恢复失败 fanout link，而不是把 timeout 升级成全 PMP reset。
-- **关键难点不是删两行传播代码，而是：**
-  1. 正确区分 host 自身错误和下游 timeout；
-  2. 在不复位 PMP 的前提下安全清理 HBA 挂死命令并解冻端口（AHCI 可用 `ahci_kick_engine()`）；
-  3. 任何不确定场景都能回退原全 PMP reset；
-  4. FBS 等并发场景第一版要保守处理。
-- **收益：** 正常盘不再被 reset/revalidate/probe，避免单盘超时扩大为整列受影响。
-- **边界：** 共享端口 EH 期间的停顿仍在；真正完全隔离仍需硬件拓扑拆分。建议把本补丁作为无法改硬件时的软件缓解方案，并以开关/白名单方式渐进上线。
+`include/trace/events/libata.h:279–331` 的事件没有记录实际 COMRESET 或所有 `probe_mask` 变化。需补充按链路记录参数与结果的探针或临时 tracepoint。`QUIET` 会抑制日志，不能以“没打印 reset”作通过依据。
+
+### 5.2 必测反例
+
+| 测试场景 | 合格判据 |
+| --- | --- |
+| CBS 唯一非 NCQ 读超时，故障端口分别排在健康盘之前和之后 | 准入结果不依赖遍历顺序。成功事件中上游 COMRESET 和健康盘 ATA reset 次数均为 0，目标核验成功，读请求正确完成或按策略重试 |
+| 真实设备长时间忙、丢中断但设备已完成、迟到 FIS、原请求占槽 0 | 分别测试。若不能排除歧义则退出定向路径；无错误完成、重复完成、旧 DMA 或数据不一致 |
+| FBS、多 QC、NCQ、写入、FLUSH、管理命令超时、fast drain | 首版不得进入定向路径。保持原处理，核对数据与请求最终状态 |
+| 上游 SError、BAD_PMP、并发热拔插、挂起/卸载、重复 EH | 既有请求和新事件不丢失，遵循原恢复或退出路径 |
+| 停引擎失败、CLO 不可用、SRST 失败、PMP ID 不符、PSCR 不可访问 | 局部尝试有界，记录退出原因，必要时升级。无永久冻结、无无限循环 |
+| 故障盘持续失效，健康盘持续有负载 | 单列首次超时前等待、EH 时间、反复恢复时间和最长无完成间隔。对比原版及业务超时预算，检查是否仍可能跨越阵列或应用容忍阈值 |
+
+单纯在块层返回 `EIO`、拔盘或软件丢弃一次完成通知，分别模拟不同故障，无法替代“设备仍持有旧命令”的实测。任何错盘完成、校验不一致、未解释的 tag 变化、DMA 异常或事件丢失都应立即停止实验并回退。若只能减少日志或复位次数，业务停顿没有改善，也不能宣称阵列可用性问题已解决。

@@ -1,58 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="850" viewBox="0 0 1220 850" role="img" aria-label="修复前后对比">
-<defs>
-<marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#4b5563"/></marker>
-<marker id="arrow-red" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#dc2626"/></marker>
-<marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#047857"/></marker>
-<marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/></marker>
-</defs>
-<rect width="1220" height="850" fill="#ffffff"/>
-<text x="610" y="40" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="22" font-weight="bold" fill="#111827" text-anchor="middle">图 3  修复前后 EH 路径对比：定向恢复 vs 全 PMP Reset</text>
-<rect x="30" y="78" width="560" height="635" rx="14" fill="#fff7f7" stroke="#fca5a5" stroke-width="1.8"/>
-<text x="310" y="110" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="19" font-weight="bold" fill="#dc2626" text-anchor="middle">现状（Linux 5.10.276）</text>
-<rect x="70" y="145" width="480" height="78" rx="10" fill="#ffffff" stroke="#fca5a5" stroke-width="1.4"/>
-<text x="310" y="180" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="normal" fill="#111827" text-anchor="middle">下游盘命令超时 → 整个 ata_port freeze</text>
-<line x1="310" y1="225" x2="310" y2="239" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)"/>
-<rect x="70" y="239" width="480" height="78" rx="10" fill="#ffffff" stroke="#fca5a5" stroke-width="1.4"/>
-<text x="310" y="267" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="normal" fill="#111827" text-anchor="middle">下游 fanout link 标记 RESET</text>
-<text x="310" y="287" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="normal" fill="#111827" text-anchor="middle">+ timeout 传播到 host link</text>
-<line x1="310" y1="319" x2="310" y2="333" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)"/>
-<rect x="70" y="333" width="480" height="78" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.4"/>
-<text x="310" y="368" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#dc2626" text-anchor="middle">host link 也带上 ATA_EH_RESET</text>
-<line x1="310" y1="413" x2="310" y2="427" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)"/>
-<rect x="70" y="427" width="480" height="78" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.4"/>
-<text x="310" y="455" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#dc2626" text-anchor="middle">PMP host link reset</text>
-<text x="310" y="475" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#dc2626" text-anchor="middle">→ 所有 EDGE link 标记 RESET + probe</text>
-<line x1="310" y1="507" x2="310" y2="521" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)"/>
-<rect x="70" y="521" width="480" height="78" rx="10" fill="#ffffff" stroke="#fca5a5" stroke-width="1.4"/>
-<text x="310" y="556" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="normal" fill="#111827" text-anchor="middle">所有下游盘逐个 reset / revalidate / probe</text>
-<line x1="310" y1="601" x2="310" y2="615" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrow-red)"/>
-<rect x="70" y="615" width="480" height="78" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.4"/>
-<text x="310" y="650" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#dc2626" text-anchor="middle">正常盘也被波及：整列同时受影响</text>
-<rect x="630" y="78" width="560" height="635" rx="14" fill="#f4fdf8" stroke="#6ee7b7" stroke-width="1.8"/>
-<text x="910" y="110" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="19" font-weight="bold" fill="#047857" text-anchor="middle">定向补丁后（Fast Path）</text>
-<rect x="670" y="145" width="480" height="78" rx="10" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.4"/>
-<text x="910" y="172" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#111827" text-anchor="middle">下游盘命令超时 → 整个 ata_port freeze</text>
-<text x="910" y="191" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#111827" text-anchor="middle">仅出错 fanout link 标记 RESET</text>
-<text x="910" y="210" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#111827" text-anchor="middle">不把 timeout 写入 host err_mask</text>
-<line x1="910" y1="225" x2="910" y2="239" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)"/>
-<rect x="670" y="239" width="480" height="78" rx="10" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.4"/>
-<text x="910" y="275" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="normal" fill="#111827" text-anchor="middle">host link 无自身错误
-且端口仅因下游 timeout 冻结</text>
-<line x1="910" y1="319" x2="910" y2="333" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)"/>
-<rect x="670" y="333" width="480" height="78" rx="10" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.4"/>
-<text x="910" y="369" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="normal" fill="#111827" text-anchor="middle">不做 PMP host reset
-AHCI: ahci_kick_engine() 清 HBA 命令 + thaw</text>
-<line x1="910" y1="413" x2="910" y2="427" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)"/>
-<rect x="670" y="427" width="480" height="78" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
-<text x="910" y="463" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#047857" text-anchor="middle">PMP quick revalidate 成功
-确认 PMP 仍然可访问</text>
-<line x1="910" y1="507" x2="910" y2="521" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)"/>
-<rect x="670" y="521" width="480" height="78" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
-<text x="910" y="557" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#047857" text-anchor="middle">只 reset / revalidate 出错 fanout link</text>
-<line x1="910" y1="601" x2="910" y2="615" stroke="#047857" stroke-width="1.8" marker-end="url(#arrow-green)"/>
-<rect x="670" y="615" width="480" height="78" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.4"/>
-<text x="910" y="651" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#047857" text-anchor="middle">正常盘不被 reset / revalidate / probe</text>
-<rect x="170" y="748" width="880" height="64" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.8"/>
-<text x="610" y="774" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#b45309" text-anchor="middle">回退兜底：host link 自身有错误 / 控制器清理失败 / PMP quick revalidate 失败 / 单 link 恢复失败</text>
-<text x="610" y="795" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#b45309" text-anchor="middle">→ 自动回到原来的全 PMP reset 路径，保证异常状态不会漏恢复</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="635" viewBox="0 0 1024 635" role="img" aria-labelledby="title desc">
+  <title id="title">沿正常盘 .00 对比三种处理方式</title>
+  <desc id="desc">原版在分析阶段给正常盘设置复位请求。旧方案仅跳过主机复位，正常盘的请求仍在。候选实验要在分析前安全处理目标盘的旧命令，且仍会有 SCSI 停顿。</desc>
+  <style>
+    text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#18344d;font-size:20px}
+    .title{font-size:29px;font-weight:bold}.bold{font-size:22px;font-weight:bold}
+    .small{font-size:18px;fill:#425f75}.red{fill:#aa3223;font-weight:bold}.white{fill:white}
+    .green{fill:#07675e;font-weight:bold}
+  </style>
+  <rect width="1024" height="635" rx="18" fill="#f4f8fb"/>
+  <text x="36" y="49" class="title">03　沿正常盘 .00 检验方案</text>
+  <text x="36" y="88" class="small">相同起点：仅 .01 读超时，端口冻结，.00 没有失败命令或独立错误。</text>
+  <rect x="32" y="118" width="960" height="426" rx="14" fill="#fff" stroke="#c5d5e1"/>
+  <path d="M32 132Q32 118 46 118H978Q992 118 992 132V183H32Z" fill="#173d5d"/>
+  <rect x="437" y="183" width="272" height="360" fill="#fff0ec"/>
+  <path d="M176 183V544M437 183V544M709 183V544M32 273H992M32 363H992M32 453H992" stroke="#c5d5e1" fill="none"/>
+  <g text-anchor="middle">
+    <text x="104" y="159" class="white">检查点</text>
+    <text x="307" y="159" class="white bold">原版内核</text>
+    <text x="573" y="159" class="white bold">旧方案 · 已撤回</text>
+    <text x="850" y="159" class="white bold">候选实验 · 待验证</text>
+    <text x="104" y="235">分析前</text>
+    <text x="307" y="235">端口保持冻结</text>
+    <text x="573" y="235">端口保持冻结</text>
+    <text x="850" y="219">先验证能否安全地</text>
+    <text x="850" y="250">只对 .01 发 SRST</text>
+    <text x="104" y="325">分析 .00</text>
+    <text x="307" y="308">读 SCR 失败</text>
+    <text x="307" y="341">冻结位也触发复位</text>
+    <text x="573" y="308" class="red">与原版相同</text>
+    <text x="573" y="341" class="red">.00 已有 RESET</text>
+    <text x="850" y="308">旧命令安全终止后</text>
+    <text x="850" y="341">才解冻并读取 SCR</text>
+    <text x="104" y="415">主机恢复</text>
+    <text x="307" y="398">复位上游后</text>
+    <text x="307" y="431">再次标记全部下游</text>
+    <text x="573" y="398">即使成功跳过</text>
+    <text x="573" y="431">上游复位……</text>
+    <text x="850" y="398">仅对已隔离的超时</text>
+    <text x="850" y="431">豁免上报，保留核验</text>
+    <text x="104" y="505">.00 结果</text>
+    <text x="307" y="505">通常进入复位流程</text>
+    <text x="573" y="505" class="red">仍被要求复位</text>
+    <text x="850" y="488" class="green">仅在验证成功时</text>
+    <text x="850" y="520" class="green">预期可免于复位</text>
+  </g>
+  <text x="36" y="597">三条路径都要等待 SCSI 恢复结束。即使 .00 免于复位，它的 I/O 仍可能停顿。</text>
 </svg>
