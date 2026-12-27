@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1560" viewBox="0 0 1180 1560" role="img" aria-label="单盘超时导致整个 PMP reset 的完整流程">
+<defs>
+<marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#4b5563"/></marker>
+<marker id="arrow-red" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#dc2626"/></marker>
+<marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#047857"/></marker>
+<marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/></marker>
+</defs>
+<rect width="1180" height="1560" fill="#ffffff"/>
+<text x="590" y="42" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="22" font-weight="bold" fill="#111827" text-anchor="middle">图 2  问题流程：一个 PMP 下游盘命令超时，如何演变为整列 Reset</text>
+<text x="590" y="68" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">依据 Linux 5.10.276 源码 drivers/ata/libata-eh.c、libata-pmp.c、libahci.c</text>
+<circle cx="60" cy="166.0" r="22" fill="#fffbeb" stroke="#fcd34d" stroke-width="2"/>
+<text x="60" y="172.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#b45309" text-anchor="middle">1</text>
+<rect x="100" y="100" width="700" height="132" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.8"/>
+<text x="116" y="130" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#111827" text-anchor="start">① 单盘命令超时：SCSI timeout</text>
+<text x="116" y="159" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">ata_scsi_cmd_error_handler(): qc-&gt;err_mask |= AC_ERR_TIMEOUT</text>
+<text x="116" y="181" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">qc-&gt;flags |= ATA_QCFLAG_FAILED；__ata_port_freeze(ap) 冻结整个 ata_port</text>
+<text x="116" y="203" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">PMP 下所有盘共用该 ata_port，EH 期间全部被冻结</text>
+<rect x="820" y="100" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="128" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="152" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:617-638</text>
+<text x="836" y="172" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:694-702</text>
+<line x1="450" y1="235" x2="450" y2="269" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="338.0" r="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+<text x="60" y="344.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#2563eb" text-anchor="middle">2</text>
+<rect x="100" y="272" width="700" height="132" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.8"/>
+<text x="116" y="302" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#111827" text-anchor="start">② 进入 PMP 专用错误处理入口</text>
+<text x="116" y="331" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">ata_scsi_port_error_handler() → ap-&gt;ops-&gt;error_handler(ap)</text>
+<text x="116" y="353" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">AHCI: ahci_error_handler() → sata_pmp_error_handler(ap)</text>
+<text x="116" y="375" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">依次执行 ata_eh_autopsy / report / recover / finish</text>
+<rect x="820" y="272" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="300" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="324" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:657-702</text>
+<text x="836" y="344" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libahci.c:2086-2096</text>
+<text x="836" y="364" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-pmp.c:1122-1127</text>
+<line x1="450" y1="407" x2="450" y2="441" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="510.0" r="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+<text x="60" y="516.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#2563eb" text-anchor="middle">3</text>
+<rect x="100" y="444" width="700" height="132" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.8"/>
+<text x="116" y="474" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#111827" text-anchor="start">③ 下游 fanout link autopsy：标记自身 RESET</text>
+<text x="116" y="503" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">遍历 PMP fanout link，找到该 link 上 failed qc（err_mask 含 AC_ERR_TIMEOUT）</text>
+<text x="116" y="525" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">all_err_mask 含 timeout → 该 fanout link action |= ATA_EH_RESET</text>
+<text x="116" y="547" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">同时执行：ap-&gt;link.eh_context.i.err_mask |= AC_ERR_TIMEOUT（传播到 host link）</text>
+<rect x="820" y="444" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="472" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="496" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:1928-2047</text>
+<text x="836" y="516" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:2014-2017</text>
+<text x="836" y="536" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:2031-2033</text>
+<line x1="450" y1="579" x2="450" y2="613" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="682.0" r="22" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/>
+<text x="60" y="688.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#dc2626" text-anchor="middle">4</text>
+<rect x="100" y="616" width="700" height="132" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.8"/>
+<text x="116" y="646" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#dc2626" text-anchor="start">④ host link 最后 autopsy：被传播的 timeout 点燃</text>
+<text x="116" y="675" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">ata_eh_autopsy() 特意最后再对 host link 做 autopsy（此时 host err_mask 已含 timeout）</text>
+<text x="116" y="697" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">且 ap-&gt;pflags 带 ATA_PFLAG_FROZEN</text>
+<text x="116" y="719" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">→ host link action 也被加上 ATA_EH_RESET（关键放大点）</text>
+<rect x="820" y="616" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="644" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="668" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:2089-2093</text>
+<text x="836" y="688" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:2015-2017</text>
+<line x1="450" y1="751" x2="450" y2="785" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="854.0" r="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+<text x="60" y="860.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#2563eb" text-anchor="middle">5</text>
+<rect x="100" y="788" width="700" height="132" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.8"/>
+<text x="116" y="818" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#111827" text-anchor="start">⑤ 恢复 PMP：先 reset HBA↔PMP 链路</text>
+<text x="116" y="847" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">sata_pmp_eh_recover_pmp() 看到 pmp_ehc-&gt;i.action 含 ATA_EH_RESET</text>
+<text x="116" y="869" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">调用 ata_eh_reset(&amp;ap-&gt;link, ...)，优先 hardreset</text>
+<text x="116" y="891" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">AHCI: ahci_hardreset() 停止 engine → PxSCTL 发 COMRESET → 重启 engine；随后解冻端口</text>
+<rect x="820" y="788" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="816" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="840" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-pmp.c:792-801</text>
+<text x="836" y="860" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:2458-2698</text>
+<text x="836" y="880" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libahci.c:1594-1640</text>
+<line x1="450" y1="923" x2="450" y2="957" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="1026.0" r="22" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/>
+<text x="60" y="1032.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#dc2626" text-anchor="middle">6</text>
+<rect x="100" y="960" width="700" height="132" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.8"/>
+<text x="116" y="990" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#dc2626" text-anchor="start">⑥ PMP 被 reset 后：所有 fanout link 打上 RESET</text>
+<text x="116" y="1019" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">源码注释：PMP is reset, SErrors cannot be trusted, scan all</text>
+<text x="116" y="1041" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">遍历所有 EDGE link（PMP 下每个 fanout port）</text>
+<text x="116" y="1063" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">probe_mask |= ATA_ALL_DEVICES；action |= ATA_EH_RESET（无一幸免）</text>
+<rect x="820" y="960" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="988" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="1012" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-pmp.c:803-809</text>
+<line x1="450" y1="1095" x2="450" y2="1129" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="1198.0" r="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+<text x="60" y="1204.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#2563eb" text-anchor="middle">7</text>
+<rect x="100" y="1132" width="700" height="132" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.8"/>
+<text x="116" y="1162" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#111827" text-anchor="start">⑦ 逐个 reset / revalidate 所有下游盘</text>
+<text x="116" y="1191" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">sata_pmp_eh_recover() 调用 ata_eh_recover(ap, pmp_* ops...)</text>
+<text x="116" y="1213" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">每个带 ATA_EH_RESET 的 link 执行 ata_eh_reset / revalidate / probe</text>
+<text x="116" y="1235" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">单端口 PSCR 复位通过 PMP READ/WRITE 命令串行进行，整个 EH 被拉长</text>
+<rect x="820" y="1132" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="1160" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="1184" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-pmp.c:1009-1010</text>
+<text x="836" y="1204" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:3610-3623</text>
+<text x="836" y="1224" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">libata-eh.c:3680-3688</text>
+<line x1="450" y1="1267" x2="450" y2="1301" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<circle cx="60" cy="1370.0" r="22" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/>
+<text x="60" y="1376.0" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="18" font-weight="bold" fill="#dc2626" text-anchor="middle">8</text>
+<rect x="100" y="1304" width="700" height="132" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.8"/>
+<text x="116" y="1334" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#dc2626" text-anchor="start">⑧ 结果：单盘故障扩大为整列 Reset</text>
+<text x="116" y="1363" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">出错盘 + 同 PMP 的其余正常盘同时被 reset / revalidate / probe</text>
+<text x="116" y="1385" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">阵列多个成员盘同时受影响；若坏盘重试失败还会多次循环、甚至 detach PMP</text>
+<text x="116" y="1407" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="start">表现为“一个盘故障影响一整列”</text>
+<rect x="820" y="1304" width="325" height="132" rx="10" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>
+<text x="836" y="1332" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#4b5563" text-anchor="start">源码位置</text>
+<text x="836" y="1356" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">ata_eh_reset_timeouts[]: 10s/10s/35s/5s</text>
+<text x="836" y="1376" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">ATA_EH_PMP_LINK_TRIES=3</text>
+<text x="836" y="1396" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#2563eb" text-anchor="start">ATA_EH_PMP_TRIES=5</text>
+</svg>

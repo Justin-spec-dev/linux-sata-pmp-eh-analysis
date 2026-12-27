@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1080" viewBox="0 0 1220 1080" role="img" aria-label="定向补丁恢复决策流程">
+<defs>
+<marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#4b5563"/></marker>
+<marker id="arrow-red" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#dc2626"/></marker>
+<marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#047857"/></marker>
+<marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/></marker>
+</defs>
+<rect width="1220" height="1080" fill="#ffffff"/>
+<text x="610" y="40" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="22" font-weight="bold" fill="#111827" text-anchor="middle">图 4  定向补丁恢复决策流程：能隔离则隔离，不能隔离则回退全 PMP Reset</text>
+<rect x="230" y="75" width="420" height="58" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.8"/>
+<text x="440.0" y="103" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="16" font-weight="bold" fill="#dc2626" text-anchor="middle">PMP 下游某 fanout link 命令超时</text>
+<line x1="440" y1="135" x2="440" y2="168" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<polygon points="440,173.0 625.0,228 440,283.0 255.0,228" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.8"/>
+<text x="440" y="223.55" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">host link 自身有错误？</text>
+<text x="440" y="241.55" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">（failed qc / SError / SCR 失败 / hotplug）</text>
+<line x1="440" y1="285" x2="440" y2="330" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="474" y="312" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#047857" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">否</text>
+<path d="M625,228 L805,228" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="675" y="217" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#dc2626" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">是</text>
+<polygon points="440,345.0 625.0,400 440,455.0 255.0,400" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.8"/>
+<text x="440" y="404.55" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">端口是否因超时处于 FROZEN？</text>
+<line x1="440" y1="457" x2="440" y2="490" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="474" y="477" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#047857" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">是</text>
+<path d="M255,400 L120,400 L120,548 L250,548" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+<text x="130" y="392" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="bold" fill="#2563eb" text-anchor="start" stroke="#ffffff" stroke-width="4" paint-order="stroke">否（可直接解冻）</text>
+<rect x="230" y="492" width="420" height="72" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.8"/>
+<text x="440.0" y="520" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="15" font-weight="bold" fill="#2563eb" text-anchor="middle">ops-&gt;pmp_host_recover(ap)</text>
+<text x="440.0" y="544" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#4b5563" text-anchor="middle">AHCI: ahci_kick_engine() 清掉挂死命令 / CLO / 重启 engine</text>
+<text x="440.0" y="562" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#4b5563" text-anchor="middle">失败则回退；成功则 ata_eh_thaw_port(ap)</text>
+<line x1="440" y1="566" x2="440" y2="604" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<polygon points="440,610.0 635.0,666 440,722.0 245.0,666" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.8"/>
+<text x="440" y="661.55" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">控制器清理成功？</text>
+<text x="440" y="679.55" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">（无回调 / CLO 失败 / 无法安全处理 FBS）</text>
+<line x1="440" y1="724" x2="440" y2="760" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="474" y="746" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#047857" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">是</text>
+<path d="M635,666 L805,666" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="690" y="655" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#dc2626" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">否</text>
+<rect x="230" y="764" width="420" height="72" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.8"/>
+<text x="440.0" y="792" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="15" font-weight="bold" fill="#2563eb" text-anchor="middle">ata_eh_thaw_port(ap) + PMP quick revalidate</text>
+<text x="440.0" y="816" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#4b5563" text-anchor="middle">确认 PMP 仍然可访问（GSCR / PROD_ID 读取正常）</text>
+<text x="440.0" y="834" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="12" font-weight="normal" fill="#4b5563" text-anchor="middle">若失败 → 触发 PMP RESET 回退</text>
+<line x1="440" y1="838" x2="440" y2="872" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<polygon points="440,878.0 635.0,934 440,990.0 245.0,934" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.8"/>
+<text x="440" y="938.55" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">PMP quick revalidate 成功？</text>
+<line x1="440" y1="992" x2="440" y2="1022" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="474" y="1010" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#047857" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">是</text>
+<path d="M635,934 L805,934" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="690" y="923" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="bold" fill="#dc2626" text-anchor="middle" stroke="#ffffff" stroke-width="4" paint-order="stroke">否</text>
+<rect x="210" y="1024" width="460" height="44" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.8"/>
+<text x="440.0" y="1052" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="14" font-weight="bold" fill="#047857" text-anchor="middle">仅 reset / revalidate 出错 fanout link；正常盘不 reset</text>
+<rect x="860" y="300" width="330" height="650" rx="14" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.8"/>
+<text x="1025" y="336" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="17" font-weight="bold" fill="#dc2626" text-anchor="middle">回退：原全 PMP Reset 路径</text>
+<text x="1025" y="378" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">1. 复位 host link（HBA↔PMP）</text>
+<text x="1025" y="404" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">2. 遍历所有 EDGE link</text>
+<text x="1025" y="430" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">   probe_mask |= ATA_ALL_DEVICES</text>
+<text x="1025" y="456" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">   action |= ATA_EH_RESET</text>
+<text x="1025" y="482" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">3. 所有下游盘 reset / revalidate</text>
+<text x="1025" y="508" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle"></text>
+<text x="1025" y="534" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">保证：异常状态一定被恢复，</text>
+<text x="1025" y="560" font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC','WenQuanYi Micro Hei',sans-serif" font-size="13" font-weight="normal" fill="#4b5563" text-anchor="middle">不会停留在未知状态继续 I/O</text>
+<line x1="805" y1="228" x2="805" y2="934" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5 4"/>
+<path d="M805,934 L860,934" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+</svg>
