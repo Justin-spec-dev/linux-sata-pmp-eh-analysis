@@ -1,0 +1,383 @@
+From 174deb79b6c978fbd3915f70b6a7a3b8e9944269 Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:13:59 +0800
+Subject: [PATCH 4/5] ata: try one fenced PMP link recovery before escalating
+ to host reset
+
+Make local recovery opt-in and require a fully populated ATA topology. Qualify the controller before thaw, verify management commands, retain all independent errors, and leave fallback and QC completion to existing EH.
+---
+ drivers/ata/libata-eh.c  |  47 +++++++---
+ drivers/ata/libata-pmp.c | 190 ++++++++++++++++++++++++++++++++++++++-
+ drivers/ata/libata.h     |   1 +
+ include/linux/libata.h   |   1 +
+ 4 files changed, 228 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
+index bc696f5..6895cfc 100644
+--- a/drivers/ata/libata-eh.c
++++ b/drivers/ata/libata-eh.c
+@@ -1137,6 +1137,14 @@ void ata_eh_freeze_port(struct ata_port *ap)
+ }
+ EXPORT_SYMBOL_GPL(ata_eh_freeze_port);
+ 
++void ata_eh_thaw_port_locked(struct ata_port *ap)
++{
++	lockdep_assert_held(ap->lock);
++	ap->pflags &= ~ATA_PFLAG_FROZEN;
++	if (ap->ops->thaw)
++		ap->ops->thaw(ap);
++}
++
+ /**
+  *	ata_eh_thaw_port - EH helper to thaw port
+  *	@ap: ATA port to thaw
+@@ -1155,11 +1163,7 @@ void ata_eh_thaw_port(struct ata_port *ap)
+ 
+ 	spin_lock_irqsave(ap->lock, flags);
+ 
+-	ap->pflags &= ~ATA_PFLAG_FROZEN;
+-
+-	if (ap->ops->thaw)
+-		ap->ops->thaw(ap);
+-
++	ata_eh_thaw_port_locked(ap);
+ 	spin_unlock_irqrestore(ap->lock, flags);
+ 
+ 	DPRINTK("ata%u port thawed\n", ap->print_id);
+@@ -1307,7 +1311,9 @@ void ata_eh_about_to_do(struct ata_link *link, struct ata_device *dev,
+ 
+ 	spin_lock_irqsave(ap->lock, flags);
+ 
+-	ata_eh_clear_action(link, dev, ehi, action);
++	/* A request arriving during a local attempt belongs to subsequent EH. */
++	if (!ap->link.eh_context.pmp_local)
++		ata_eh_clear_action(link, dev, ehi, action);
+ 
+ 	/* About to take EH action, set RECOVERED.  Ignore actions on
+ 	 * slave links as master will do them again.
+@@ -2046,8 +2052,10 @@ static void ata_eh_link_autopsy(struct ata_link *link)
+ 		ehc->i.action &= ~ATA_EH_PERDEV_MASK;
+ 	}
+ 
+-	/* propagate timeout to host link */
+-	if ((all_err_mask & AC_ERR_TIMEOUT) && !ata_is_host_link(link))
++	/* Only the fenced, single read may keep its timeout local. */
++	if ((all_err_mask & AC_ERR_TIMEOUT) && !ata_is_host_link(link) &&
++	    (ap->link.eh_context.pmp_local != link ||
++	     all_err_mask != AC_ERR_TIMEOUT || nr_failed != 1))
+ 		ap->link.eh_context.i.err_mask |= AC_ERR_TIMEOUT;
+ 
+ 	/* record error and consider speeding down */
+@@ -2498,7 +2506,7 @@ int ata_eh_reset(struct ata_link *link, int classify,
+ 	 */
+ 	while (ata_eh_reset_timeouts[max_tries] != ULONG_MAX)
+ 		max_tries++;
+-	if (link->flags & ATA_LFLAG_RST_ONCE)
++	if (link->flags & ATA_LFLAG_RST_ONCE || ap->link.eh_context.pmp_local == link)
+ 		max_tries = 1;
+ 	if (link->flags & ATA_LFLAG_NO_HRST)
+ 		hardreset = NULL;
+@@ -2735,12 +2743,19 @@ int ata_eh_reset(struct ata_link *link, int classify,
+ 
+ 	/* clear cached SError */
+ 	spin_lock_irqsave(link->ap->lock, flags);
++	if (ap->link.eh_context.pmp_local &&
++	    (link->eh_info.serror ||
++	     ap->pflags & (ATA_PFLAG_FROZEN | ATA_PFLAG_EH_PENDING))) {
++		spin_unlock_irqrestore(link->ap->lock, flags);
++		rc = -EIO;
++		goto out;
++	}
+ 	link->eh_info.serror = 0;
+ 	if (slave)
+ 		slave->eh_info.serror = 0;
+ 	spin_unlock_irqrestore(link->ap->lock, flags);
+ 
+-	if (ap->pflags & ATA_PFLAG_FROZEN)
++	if (!ap->link.eh_context.pmp_local && ap->pflags & ATA_PFLAG_FROZEN)
+ 		ata_eh_thaw_port(ap);
+ 
+ 	/*
+@@ -3570,6 +3585,7 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ 		   ata_postreset_fn_t postreset,
+ 		   struct ata_link **r_failed_link)
+ {
++	struct ata_link *local = ap->link.eh_context.pmp_local;
+ 	struct ata_link *link;
+ 	struct ata_device *dev;
+ 	int rc, nr_fails;
+@@ -3637,8 +3653,16 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ 		if (!(ehc->i.action & ATA_EH_RESET))
+ 			continue;
+ 
++		if (local && (link != local || READ_ONCE(ap->pflags) &
++			      (ATA_PFLAG_FROZEN | ATA_PFLAG_EH_PENDING))) {
++			rc = -EAGAIN;
++			goto out;
++		}
+ 		rc = ata_eh_reset(link, ata_link_nr_vacant(link),
+ 				  prereset, softreset, hardreset, postreset);
++		if (local && !rc && (!(ehc->i.flags & ATA_EHI_DID_RESET) ||
++				    ehc->classes[0] != ATA_DEV_ATA))
++			rc = -EIO;
+ 		if (rc) {
+ 			ata_link_err(link, "reset failed, giving up\n");
+ 			goto out;
+@@ -3763,6 +3787,9 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ 		continue;
+ 
+ 	rest_fail:
++		/* Leave normal retry and detach budgets to full PMP EH. */
++		if (local)
++			goto out;
+ 		nr_fails++;
+ 		if (dev)
+ 			ata_eh_handle_dev_fail(dev, rc);
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index 7c4ce28..d3ef227 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -23,6 +23,11 @@ module_param(pmp_limit_read_retry, bool, 0444);
+ MODULE_PARM_DESC(pmp_limit_read_retry,
+ 		 "End an already retried PMP read on a repeat timeout (default off)");
+ 
++static bool pmp_local_read;
++module_param(pmp_local_read, bool, 0444);
++MODULE_PARM_DESC(pmp_local_read,
++		 "Try one local PMP reset with a verified controller fence (default off)");
++
+ const struct ata_port_operations sata_pmp_port_ops = {
+ 	.inherits		= &sata_port_ops,
+ 	.pmp_prereset		= ata_std_prereset,
+@@ -1232,6 +1237,166 @@ static bool pmp_end_read_retry(struct ata_queued_cmd *qc, bool repeat, bool limi
+ 	return true;
+ }
+ 
++/* First experiment: fully populated ATA-only PMP, no LPM or reset quirks. */
++static bool pmp_local_topology(struct ata_port *ap)
++{
++	struct ata_device *pmp = ap->link.device;
++	struct ata_link *link;
++
++	if (!sata_pmp_attached(ap) || ap->slave_link ||
++	    pmp->class != ATA_DEV_PMP || !(pmp->flags & ATA_DFLAG_AN) ||
++	    !(pmp->gscr[SATA_PMP_GSCR_FEAT_EN] & SATA_PMP_FEAT_NOTIFY) ||
++	    sata_pmp_gscr_ports(pmp->gscr) != ap->nr_pmp_links ||
++	    ap->target_lpm_policy != ATA_LPM_MAX_POWER ||
++	    ap->link.lpm_policy != ATA_LPM_MAX_POWER)
++		return false;
++	ata_for_each_link(link, ap, EDGE) {
++		if (link->device->class != ATA_DEV_ATA || !link->device->sdev ||
++		    link->lpm_policy != ATA_LPM_MAX_POWER ||
++		    link->device->flags & ATA_DFLAG_SLEEPING ||
++		    link->flags & (ATA_LFLAG_DISABLED | ATA_LFLAG_NO_HRST |
++				   ATA_LFLAG_NO_SRST | ATA_LFLAG_ASSUME_CLASS))
++			return false;
++	}
++	return true;
++}
++
++static bool pmp_local_ready(struct ata_queued_cmd *qc)
++{
++	struct ata_port *ap = qc->ap;
++	unsigned long flags;
++	bool ok;
++
++	spin_lock_irqsave(ap->lock, flags);
++	ok = !(ap->pflags & ATA_PFLAG_FROZEN) && !pmp_new_event(ap) &&
++	     pmp_local_topology(ap) && ap->qc_active == BIT_ULL(qc->tag) &&
++	     qc->err_mask == AC_ERR_TIMEOUT && qc->dev->sdev == qc->scsicmd->device &&
++	     ap->ops->pmp_ready(ap);
++	spin_unlock_irqrestore(ap->lock, flags);
++	return ok;
++}
++
++/* Do not refresh the cached GSCRs from an unverified PMP. */
++static int pmp_check_paths(struct ata_queued_cmd *qc)
++{
++	struct ata_port *ap = qc->ap;
++	struct ata_device *pmp = ap->link.device;
++	struct ata_link *link;
++	u32 gscr[SATA_PMP_GSCR_DWORDS], val;
++
++	if (!pmp_local_ready(qc) || sata_pmp_read_gscr(pmp, gscr) ||
++	    !sata_pmp_same_pmp(pmp, gscr) || gscr[SATA_PMP_GSCR_ERROR] ||
++	    gscr[SATA_PMP_GSCR_REV] != pmp->gscr[SATA_PMP_GSCR_REV] ||
++	    gscr[SATA_PMP_GSCR_FEAT_EN] != pmp->gscr[SATA_PMP_GSCR_FEAT_EN] ||
++	    !(gscr[SATA_PMP_GSCR_ERROR_EN] & SERR_PHYRDY_CHG))
++		return -EIO;
++	ata_for_each_link(link, ap, HOST_FIRST) {
++		if (sata_scr_read(link, SCR_STATUS, &val) || (val & 0xf) != 3 ||
++		    sata_scr_read(link, SCR_ERROR, &val) || val)
++			return -EIO;
++	}
++	if (sata_scr_read(&ap->link, SCR_NOTIFICATION, &val) || val)
++		return -EIO;
++	return pmp_local_ready(qc) ? 0 : -EAGAIN;
++}
++
++static void pmp_escalate(struct ata_queued_cmd *qc, int rc)
++{
++	struct ata_port *ap = qc->ap;
++	struct ata_eh_context *host = &ap->link.eh_context;
++
++	host->pmp_local = NULL;
++	host->i.err_mask |= AC_ERR_TIMEOUT;
++	host->i.action |= ATA_EH_RESET;
++	ata_eh_freeze_port(ap);
++	trace_ata_pmp_eh(qc->dev->link, "fallback", qc->tag, rc);
++}
++
++/* No PMP command or thaw until the controller independently fences old I/O. */
++static int pmp_prepare_local(struct ata_queued_cmd *qc)
++{
++	struct ata_port *ap = qc->ap;
++	struct ata_port_operations *ops = ap->ops;
++	unsigned long flags;
++	int rc;
++
++	if (!ops->pmp_quiesce || !ops->pmp_ready || !ops->pmp_hardreset ||
++	    !ops->pmp_softreset || !ops->thaw || !ops->freeze)
++		return -EOPNOTSUPP;
++
++	spin_lock_irqsave(ap->lock, flags);
++	rc = pmp_single_read(ap) == qc && pmp_local_topology(ap) ? 0 : -EBUSY;
++	spin_unlock_irqrestore(ap->lock, flags);
++	if (rc)
++		return rc;
++
++	rc = ops->pmp_quiesce(qc);
++	if (rc) {
++		if (rc != -EOPNOTSUPP)
++			pmp_escalate(qc, rc);
++		return rc;
++	}
++
++	spin_lock_irqsave(ap->lock, flags);
++	if (pmp_single_read(ap) != qc || !pmp_local_topology(ap) || !ops->pmp_ready(ap))
++		rc = -EAGAIN;
++	else
++		ata_eh_thaw_port_locked(ap);
++	spin_unlock_irqrestore(ap->lock, flags);
++	if (!rc)
++		rc = pmp_check_paths(qc);
++	if (rc) {
++		pmp_escalate(qc, rc);
++		return rc;
++	}
++	ap->link.eh_context.pmp_local = qc->dev->link;
++	trace_ata_pmp_eh(qc->dev->link, "local_begin", qc->tag, 0);
++	return 0;
++}
++
++static bool pmp_local_actions(struct ata_port *ap)
++{
++	struct ata_link *target = ap->link.eh_context.pmp_local;
++	struct ata_link *link;
++
++	ata_for_each_link(link, ap, HOST_FIRST) {
++		struct ata_eh_info *ehi = &link->eh_context.i;
++
++		if (ehi->serror || ehi->err_mask || ehi->probe_mask ||
++		    ehi->flags & ~ATA_EHI_QUIET || ehi->dev_action[0] ||
++		    ehi->dev_action[1] || ehi->action != (link == target ? ATA_EH_RESET : 0) ||
++		    ehi->dev != (link == target ? target->device : NULL))
++			return false;
++	}
++	return target != NULL;
++}
++
++/* Run the normal reset, revalidation and mode programming exactly once. */
++static int pmp_recover_local(struct ata_queued_cmd *qc)
++{
++	struct ata_port *ap = qc->ap;
++	struct ata_port_operations *ops = ap->ops;
++	u32 feat = ap->link.device->gscr[SATA_PMP_GSCR_FEAT_EN];
++	int rc;
++
++	if (!pmp_local_actions(ap) || !pmp_local_ready(qc))
++		return -EAGAIN;
++	if (sata_pmp_write(&ap->link, SATA_PMP_GSCR_FEAT_EN,
++			   feat & ~SATA_PMP_FEAT_NOTIFY))
++		return -EIO;
++	if (!pmp_local_ready(qc))
++		return -EAGAIN;
++	rc = ata_eh_recover(ap, ops->pmp_prereset, ops->pmp_softreset,
++			    ops->pmp_hardreset, ops->pmp_postreset, NULL);
++	if (rc)
++		return rc;
++	/* On any failure, full PMP EH resets and reconfigures notifications. */
++	if (!pmp_local_ready(qc) ||
++	    sata_pmp_write(&ap->link, SATA_PMP_GSCR_FEAT_EN, feat))
++		return -EIO;
++	return pmp_check_paths(qc);
++}
++
+ /**
+  *	sata_pmp_error_handler - do standard error handling for PMP-enabled host
+  *	@ap: host port to handle error for
+@@ -1247,6 +1412,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
+ 	bool attached = sata_pmp_attached(ap);
+ 	struct ata_queued_cmd *qc = NULL;
+ 	bool repeat = false;
++	bool local = false;
+ 	unsigned long flags;
+ 	u64 stamp = 0;
+ 	int rc;
+@@ -1263,9 +1429,31 @@ void sata_pmp_error_handler(struct ata_port *ap)
+ 		spin_unlock_irqrestore(ap->lock, flags);
+ 	}
+ 
++	if (qc && pmp_local_read) {
++		rc = pmp_prepare_local(qc);
++		if (rc) {
++			repeat = false;
++			trace_ata_pmp_eh(qc->dev->link, "local_denied", qc->tag, rc);
++		} else {
++			local = true;
++		}
++	}
++
+ 	ata_eh_autopsy(ap);
+ 	ata_eh_report(ap);
+-	rc = sata_pmp_eh_recover(ap);
++	if (local) {
++		rc = pmp_recover_local(qc);
++		if (rc) {
++			pmp_escalate(qc, rc);
++			local = false;
++			repeat = false;
++		} else {
++			ap->link.eh_context.pmp_local = NULL;
++			trace_ata_pmp_eh(qc->dev->link, "local_done", qc->tag, 0);
++		}
++	}
++	if (!local)
++		rc = sata_pmp_eh_recover(ap);
+ 	if (qc) {
+ 		spin_lock_irqsave(ap->lock, flags);
+ 		if (rc || !pmp_read_recovered(qc, stamp))
+diff --git a/drivers/ata/libata.h b/drivers/ata/libata.h
+index d71fffe..95007d4 100644
+--- a/drivers/ata/libata.h
++++ b/drivers/ata/libata.h
+@@ -178,6 +178,7 @@ extern int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ 			  ata_postreset_fn_t postreset,
+ 			  struct ata_link **r_failed_disk);
+ extern void ata_eh_finish(struct ata_port *ap);
++void ata_eh_thaw_port_locked(struct ata_port *ap);
+ extern int ata_ering_map(struct ata_ering *ering,
+ 			 int (*map_fn)(struct ata_ering_entry *, void *),
+ 		  	 void *arg);
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index e78b62b..31dd838 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -766,6 +766,7 @@ struct ata_eh_info {
+ 
+ struct ata_eh_context {
+ 	struct ata_eh_info	i;
++	struct ata_link		*pmp_local;	/* host EH only, one attempt */
+ 	int			tries[ATA_MAX_DEVICES];
+ 	int			cmd_timeout_idx[ATA_MAX_DEVICES]
+ 					       [ATA_EH_CMD_TIMEOUT_TABLE_SIZE];

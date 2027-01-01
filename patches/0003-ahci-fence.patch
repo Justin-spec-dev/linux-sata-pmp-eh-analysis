@@ -1,0 +1,133 @@
+From 4a8905040f764bfe2b96b42cf7cdeb2190c52a9e Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:11:54 +0800
+Subject: [PATCH 3/5] ata: ahci: require a platform fence before PMP read
+ recovery
+
+Provide hardware veto checks before and after a platform operation. No platform is allowlisted: neither CLO nor empty command slots can establish the absence of late completions.
+---
+ drivers/ata/ahci.h     |  9 +++++++
+ drivers/ata/libahci.c  | 60 ++++++++++++++++++++++++++++++++++++++++++
+ include/linux/libata.h |  4 +++
+ 3 files changed, 73 insertions(+)
+
+diff --git a/drivers/ata/ahci.h b/drivers/ata/ahci.h
+index b8db2b0..47376dd 100644
+--- a/drivers/ata/ahci.h
++++ b/drivers/ata/ahci.h
+@@ -369,6 +369,15 @@ struct ahci_host_priv {
+ 	 */
+ 	int			(*stop_engine)(struct ata_port *ap);
+ 
++	/*
++	 * Optional platform operation. Check the exact HBA/PMP/firmware
++	 * combination. On success no old DMA or FIS can reach any slot;
++	 * restore FBS and the running engine with interrupts still masked.
++	 * Keep EH's QC and mapping intact. Failure must permit full reset.
++	 * Generic AHCI has no such guarantee and leaves this NULL.
++	 */
++	int			(*pmp_fence_read)(struct ata_queued_cmd *qc);
++
+ 	irqreturn_t 		(*irq_handler)(int irq, void *dev_instance);
+ 
+ 	/* only required for per-port MSI(-X) support */
+diff --git a/drivers/ata/libahci.c b/drivers/ata/libahci.c
+index db7c29a..0bbfd89 100644
+--- a/drivers/ata/libahci.c
++++ b/drivers/ata/libahci.c
+@@ -61,6 +61,8 @@ static enum ata_completion_errors ahci_qc_prep(struct ata_queued_cmd *qc);
+ static int ahci_pmp_qc_defer(struct ata_queued_cmd *qc);
+ static void ahci_freeze(struct ata_port *ap);
+ static void ahci_thaw(struct ata_port *ap);
++static int ahci_pmp_quiesce(struct ata_queued_cmd *qc);
++static bool ahci_pmp_ready(struct ata_port *ap);
+ static void ahci_set_aggressive_devslp(struct ata_port *ap, bool sleep);
+ static void ahci_enable_fbs(struct ata_port *ap);
+ static void ahci_disable_fbs(struct ata_port *ap);
+@@ -144,6 +146,8 @@ struct ata_port_operations ahci_ops = {
+ 	.hardreset		= ahci_hardreset,
+ 	.postreset		= ahci_postreset,
+ 	.pmp_softreset		= ahci_softreset,
++	.pmp_quiesce		= ahci_pmp_quiesce,
++	.pmp_ready		= ahci_pmp_ready,
+ 	.error_handler		= ahci_error_handler,
+ 	.post_internal_cmd	= ahci_post_internal_cmd,
+ 	.dev_config		= ahci_dev_config,
+@@ -2083,6 +2087,62 @@ static void ahci_thaw(struct ata_port *ap)
+ 	writel(pp->intr_mask, port_mmio + PORT_IRQ_MASK);
+ }
+ 
++/* No register snapshot or CLO proves a timed-out I/O ended. */
++static bool ahci_pmp_state_ok(struct ata_port *ap)
++{
++	struct ahci_host_priv *hpriv = ap->host->private_data;
++	struct ahci_port_priv *pp = ap->private_data;
++	void __iomem *port = ahci_port_base(ap);
++	u32 fbs;
++
++	if (!pp->fbs_enabled || !(hpriv->cap & HOST_CAP_SNTF))
++		return false;
++	fbs = readl(port + PORT_FBS);
++	return (fbs & (PORT_FBS_EN | PORT_FBS_DEC | PORT_FBS_SDE)) == PORT_FBS_EN &&
++	       (readl(port + PORT_SCR_STAT) & 0xf) == 3 &&
++	       !readl(port + PORT_SCR_ERR) && !readl(port + PORT_SCR_NTF) &&
++	       !readl(port + PORT_IRQ_STAT);
++}
++
++static int ahci_pmp_quiesce(struct ata_queued_cmd *qc)
++{
++	struct ata_port *ap = qc->ap;
++	struct ahci_host_priv *hpriv = ap->host->private_data;
++	void __iomem *port = ahci_port_base(ap);
++	unsigned long flags;
++	u32 active;
++	bool valid;
++
++	if (!hpriv->pmp_fence_read)
++		return -EOPNOTSUPP;
++
++	spin_lock_irqsave(ap->lock, flags);
++	active = readl(port + PORT_CMD_ISSUE) | readl(port + PORT_SCR_ACT);
++	valid = qc->hw_tag < AHCI_MAX_CMDS && active == BIT(qc->hw_tag) &&
++		(ap->pflags & ATA_PFLAG_FROZEN) && !(ap->pflags & ATA_PFLAG_EH_PENDING) &&
++		!readl(port + PORT_IRQ_MASK) && ahci_pmp_state_ok(ap);
++	spin_unlock_irqrestore(ap->lock, flags);
++	if (!valid)
++		return -EBUSY;
++	return hpriv->pmp_fence_read(qc);
++}
++
++static bool ahci_pmp_ready(struct ata_port *ap)
++{
++	struct ahci_port_priv *pp = ap->private_data;
++	void __iomem *port = ahci_port_base(ap);
++	u32 running = PORT_CMD_START | PORT_CMD_LIST_ON | PORT_CMD_FIS_RX |
++		      PORT_CMD_FIS_ON | PORT_CMD_PMP;
++	u32 mask = ap->pflags & ATA_PFLAG_FROZEN ? 0 : pp->intr_mask;
++
++	lockdep_assert_held(ap->lock);
++	return ahci_pmp_state_ok(ap) &&
++	       (readl(port + PORT_CMD) & (running | PORT_CMD_CLO)) == running &&
++	       readl(port + PORT_IRQ_MASK) == mask &&
++	       !readl(port + PORT_CMD_ISSUE) && !readl(port + PORT_SCR_ACT) &&
++	       !(readl(port + PORT_TFDATA) & (ATA_BUSY | ATA_DRQ | ATA_ERR | ATA_DF));
++}
++
+ void ahci_error_handler(struct ata_port *ap)
+ {
+ 	struct ahci_host_priv *hpriv = ap->host->private_data;
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index a3fe8e4..e78b62b 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -935,6 +935,10 @@ struct ata_port_operations {
+ 	ata_reset_fn_t		pmp_softreset;
+ 	ata_reset_fn_t		pmp_hardreset;
+ 	ata_postreset_fn_t	pmp_postreset;
++	/* Frozen EH, may sleep. Success fences all DMA and late completions. */
++	int (*pmp_quiesce)(struct ata_queued_cmd *qc);
++	/* Non-sleeping controller recheck under ap->lock. */
++	bool (*pmp_ready)(struct ata_port *ap);
+ 	void (*error_handler)(struct ata_port *ap);
+ 	void (*lost_interrupt)(struct ata_port *ap);
+ 	void (*post_internal_cmd)(struct ata_queued_cmd *qc);

@@ -1,0 +1,257 @@
+From 2fa5e34673363be4692eb1985982296530dc9c94 Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:06:21 +0800
+Subject: [PATCH 2/5] ata: bound repeat PMP read retries after successful EH,
+ opt-in
+
+Track sole ordinary reads across EH invocations. With pmp_limit_read_retry set, withdraw retry only on a repeat within 60 seconds when that request already consumed a retry. Keep normal completion and never shorten controller recovery.
+---
+ drivers/ata/libata-eh.c  |   7 ++
+ drivers/ata/libata-pmp.c | 145 +++++++++++++++++++++++++++++++++++++++
+ include/linux/libata.h   |   4 ++
+ 3 files changed, 156 insertions(+)
+
+diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
+index 9f4b335..bc696f5 100644
+--- a/drivers/ata/libata-eh.c
++++ b/drivers/ata/libata-eh.c
+@@ -587,6 +587,7 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ 	spin_lock_irqsave(ap->lock, flags);
+ 	if (ap->ops->error_handler) {
+ 		struct scsi_cmnd *scmd, *tmp;
++		bool single = sata_pmp_attached(ap) && list_is_singular(eh_work_q);
+ 		int nr_timedout = 0;
+ 
+ 		if (sata_pmp_attached(ap))
+@@ -617,6 +618,9 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ 				/* the scmd has an associated qc */
+ 				if (!(qc->flags & ATA_QCFLAG_FAILED)) {
+ 					/* which hasn't failed yet, timeout */
++					if (single && !qc->err_mask && !(ap->pflags &
++					    (ATA_PFLAG_FROZEN | ATA_PFLAG_EH_PENDING)))
++						qc->flags |= ATA_QCFLAG_PMP_TIMEOUT;
+ 					qc->err_mask |= AC_ERR_TIMEOUT;
+ 					qc->flags |= ATA_QCFLAG_FAILED;
+ 					nr_timedout++;
+@@ -1238,6 +1242,9 @@ void ata_dev_disable(struct ata_device *dev)
+ 	 * track probe failures.  Clear accumulated device error info.
+ 	 */
+ 	ata_ering_clear(&dev->ering);
++#ifdef CONFIG_SATA_PMP
++	dev->pmp_read_timeout_ns = 0;
++#endif
+ }
+ EXPORT_SYMBOL_GPL(ata_dev_disable);
+ 
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index d4ba131..7c4ce28 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -6,14 +6,23 @@
+  * Copyright (c) 2007  Tejun Heo <teheo@suse.de>
+  */
+ 
++#include <linux/blkdev.h>
+ #include <linux/kernel.h>
+ #include <linux/export.h>
+ #include <linux/libata.h>
++#include <linux/moduleparam.h>
+ #include <linux/slab.h>
++#include <scsi/scsi.h>
++#include <scsi/scsi_cmnd.h>
+ #include <trace/events/libata.h>
+ #include "libata.h"
+ #include "libata-transport.h"
+ 
++static bool pmp_limit_read_retry;
++module_param(pmp_limit_read_retry, bool, 0444);
++MODULE_PARM_DESC(pmp_limit_read_retry,
++		 "End an already retried PMP read on a repeat timeout (default off)");
++
+ const struct ata_port_operations sata_pmp_port_ops = {
+ 	.inherits		= &sata_port_ops,
+ 	.pmp_prereset		= ata_std_prereset,
+@@ -363,6 +372,7 @@ static int sata_pmp_init_links (struct ata_port *ap, int nr_ports)
+ 		struct ata_eh_context *ehc = &link->eh_context;
+ 
+ 		link->flags = 0;
++		link->device->pmp_read_timeout_ns = 0;
+ 		ehc->i.probe_mask |= ATA_ALL_DEVICES;
+ 		ehc->i.action |= ATA_EH_RESET;
+ 	}
+@@ -1111,6 +1121,117 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
+ 	return rc;
+ }
+ 
++static bool pmp_ehi_busy(const struct ata_eh_info *ehi)
++{
++	return ehi->dev || ehi->serror || ehi->err_mask || ehi->action ||
++	       ehi->probe_mask || ehi->flags || ehi->desc_len ||
++	       ehi->dev_action[0] || ehi->dev_action[1];
++}
++
++static bool pmp_new_event(struct ata_port *ap)
++{
++	struct ata_link *link;
++
++	if (ap->pflags & (ATA_PFLAG_EH_PENDING | ATA_PFLAG_PM_PENDING |
++			  ATA_PFLAG_SUSPENDED | ATA_PFLAG_UNLOADING |
++			  ATA_PFLAG_RESETTING | ATA_PFLAG_SCSI_HOTPLUG |
++			  ATA_PFLAG_LOADING | ATA_PFLAG_INITIALIZING))
++		return true;
++	ata_for_each_link(link, ap, HOST_FIRST) {
++		if (pmp_ehi_busy(&link->eh_info) ||
++		    link->device->flags & (ATA_DFLAG_DETACH | ATA_DFLAG_DETACHED))
++			return true;
++	}
++	return false;
++}
++
++/* Caller holds ap->lock. Never infer the culprit from active_link. */
++static struct ata_queued_cmd *pmp_single_read(struct ata_port *ap)
++{
++	const unsigned long required = ATA_QCFLAG_ACTIVE | ATA_QCFLAG_FAILED |
++				       ATA_QCFLAG_IO | ATA_QCFLAG_PMP_TIMEOUT;
++	struct ata_queued_cmd *qc;
++	struct ata_link *link;
++	unsigned int tag;
++
++	if (!sata_pmp_attached(ap) || ap->eh_tries != ATA_EH_MAX_TRIES ||
++	    !(ap->pflags & ATA_PFLAG_FROZEN) ||
++	    !(ap->pflags & ATA_PFLAG_EH_IN_PROGRESS) || pmp_new_event(ap) ||
++	    ap->nr_active_links != 1 || hweight64(ap->qc_active) != 1)
++		return NULL;
++	ata_for_each_link(link, ap, HOST_FIRST) {
++		if (pmp_ehi_busy(&link->eh_context.i))
++			return NULL;
++	}
++
++	tag = __ffs64(ap->qc_active);
++	if (tag >= ATA_MAX_QUEUE)
++		return NULL;
++	qc = __ata_qc_from_tag(ap, tag);
++	if ((qc->flags & required) != required || qc->tag != tag ||
++	    qc->flags & ATA_QCFLAG_SENSE_VALID || qc->err_mask != AC_ERR_TIMEOUT ||
++	    !qc->scsicmd || !qc->scsicmd->device || !qc->scsicmd->request ||
++	    req_op(qc->scsicmd->request) != REQ_OP_READ ||
++	    qc->scsicmd->device != qc->dev->sdev || qc->dev->class != ATA_DEV_ATA ||
++	    ata_is_host_link(qc->dev->link) || qc->dma_dir != DMA_FROM_DEVICE ||
++	    qc->tf.flags & ATA_TFLAG_WRITE)
++		return NULL;
++
++	switch (qc->scsicmd->cmnd[0]) {
++	case READ_6:
++	case READ_10:
++	case READ_16:
++		if (qc->tf.command == ATA_CMD_READ || qc->tf.command == ATA_CMD_READ_EXT ||
++		    qc->tf.command == ATA_CMD_FPDMA_READ)
++			return qc;
++	}
++	return NULL;
++}
++
++/* A device re-init, disable or PMP re-attach invalidates this timestamp. */
++static bool pmp_repeat_read(struct ata_device *dev, u64 now)
++{
++	u64 last = dev->pmp_read_timeout_ns;
++
++	dev->pmp_read_timeout_ns = now;
++	return last && now - last <= 60ULL * NSEC_PER_SEC;
++}
++
++static bool pmp_read_recovered(struct ata_queued_cmd *qc, u64 stamp)
++{
++	struct ata_port *ap = qc->ap;
++	struct ata_link *link;
++
++	if (!stamp || qc->dev->pmp_read_timeout_ns != stamp ||
++	    !sata_pmp_attached(ap) || qc->dev->class != ATA_DEV_ATA ||
++	    qc->dev->sdev != qc->scsicmd->device || qc->err_mask != AC_ERR_TIMEOUT ||
++	    !(qc->flags & ATA_QCFLAG_RETRY) || qc->flags & ATA_QCFLAG_SENSE_VALID ||
++	    ap->pflags & ATA_PFLAG_FROZEN || pmp_new_event(ap))
++		return false;
++
++	ata_for_each_link(link, ap, HOST_FIRST) {
++		struct ata_eh_info *ehi = &link->eh_context.i;
++
++		/* Frozen PSCR reads can add AC_ERR_OTHER on every fan-out. */
++		if (ehi->serror || link->flags & ATA_LFLAG_DISABLED ||
++		    ehi->err_mask & ~(ata_is_host_link(link) ?
++				      AC_ERR_TIMEOUT : AC_ERR_OTHER))
++			return false;
++	}
++	return true;
++}
++
++/* Never exhaust a fresh request's retry budget on account of another read. */
++static bool pmp_end_read_retry(struct ata_queued_cmd *qc, bool repeat, bool limit)
++{
++	if (!limit || !repeat || qc->scsicmd->retries <= 0 ||
++	    qc->scsicmd->allowed <= qc->scsicmd->retries)
++		return false;
++
++	qc->flags &= ~ATA_QCFLAG_RETRY;
++	return true;
++}
++
+ /**
+  *	sata_pmp_error_handler - do standard error handling for PMP-enabled host
+  *	@ap: host port to handle error for
+@@ -1124,11 +1245,35 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
+ void sata_pmp_error_handler(struct ata_port *ap)
+ {
+ 	bool attached = sata_pmp_attached(ap);
++	struct ata_queued_cmd *qc = NULL;
++	bool repeat = false;
++	unsigned long flags;
++	u64 stamp = 0;
+ 	int rc;
+ 
++	if (attached) {
++		spin_lock_irqsave(ap->lock, flags);
++		qc = pmp_single_read(ap);
++		if (qc) {
++			stamp = ktime_get_boottime_ns();
++			repeat = pmp_repeat_read(qc->dev, stamp);
++			trace_ata_pmp_eh(qc->dev->link, repeat ? "repeat_read" :
++					 "single_read", qc->tag, 0);
++		}
++		spin_unlock_irqrestore(ap->lock, flags);
++	}
++
+ 	ata_eh_autopsy(ap);
+ 	ata_eh_report(ap);
+ 	rc = sata_pmp_eh_recover(ap);
++	if (qc) {
++		spin_lock_irqsave(ap->lock, flags);
++		if (rc || !pmp_read_recovered(qc, stamp))
++			qc->dev->pmp_read_timeout_ns = 0;
++		else if (pmp_end_read_retry(qc, repeat, pmp_limit_read_retry))
++			trace_ata_pmp_eh(qc->dev->link, "end_retry", qc->tag, 0);
++		spin_unlock_irqrestore(ap->lock, flags);
++	}
+ 	if (attached)
+ 		trace_ata_pmp_eh(&ap->link, "recover_done", -1, rc);
+ 	ata_eh_finish(ap);
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index 542362c..a3fe8e4 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -253,6 +253,7 @@ enum {
+ 	ATA_QCFLAG_FAILED	= (1 << 16), /* cmd failed and is owned by EH */
+ 	ATA_QCFLAG_SENSE_VALID	= (1 << 17), /* sense data valid */
+ 	ATA_QCFLAG_EH_SCHEDULED = (1 << 18), /* EH scheduled (obsolete) */
++	ATA_QCFLAG_PMP_TIMEOUT	= (1 << 19), /* sole original SCSI timeout */
+ 
+ 	/* host set flags */
+ 	ATA_HOST_SIMPLEX	= (1 << 0),	/* Host is simplex, one DMA channel per host only */
+@@ -735,6 +736,9 @@ struct ata_device {
+ 	u32			zac_zones_max_open;
+ 
+ 	/* error history */
++#ifdef CONFIG_SATA_PMP
++	u64			pmp_read_timeout_ns;
++#endif
+ 	int			spdn_cnt;
+ 	/* ering is CLEAR_END, read comment above CLEAR_END */
+ 	struct ata_ering	ering;

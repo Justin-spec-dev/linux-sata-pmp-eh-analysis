@@ -1,0 +1,4 @@
+# Preserve unified-diff context prefixes and Linux source line endings.
+patches/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+tests/*.py text eol=lf
+tests/*.tap text eol=lf

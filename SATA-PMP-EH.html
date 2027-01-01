@@ -70,8 +70,11 @@ dialog footer{padding:12px 18px;color:#b0d2de;font-size:13px}
 @media(max-width:960px){body{display:block;max-width:900px;margin:auto}aside{position:static;max-height:none;padding:24px 0 0}aside h1{font-size:1.5em}nav{display:grid;grid-template-columns:1fr 1fr}nav h3{grid-column:1/-1}}
 @media(max-width:580px){body{font-size:15px;padding:0 8px 40px}article{padding:20px 14px}h2{font-size:1.55em}nav{display:block}figure,table{display:block;overflow:auto}table{white-space:normal}tbody,thead{display:table;width:650px;table-layout:fixed}figure svg{width:680px}th,td{padding:.5em}aside{padding:14px}article h3{font-size:1.14em}sup{font-size:11px}pre{white-space:pre;overflow:auto}}
 @media print{body{display:block;font-size:10pt;padding:0}aside{display:none}article{box-shadow:none;border:none;padding:0;margin:0;break-before:page}article:first-child{break-before:auto}article a{border:0}sup{display:none}table,pre,figure{break-inside:avoid}}
+#C1 h3{margin-top:1.6em}#C2 details{margin:14px 0}#C2 summary{color:#006d60;cursor:pointer;font-weight:700}
+#C1 pre,#C2 pre{white-space:pre;overflow:auto;tab-size:4;line-height:1.6}#C2 details pre{max-height:70vh}
+#C2 a[download]{display:inline-block;margin-top:8px}#C2 [id]{scroll-margin-top:20px}
 </style></head><body>
-<aside><small>LINUX 5.10.276　 /　 LIBATA</small><h1>SATA PMP 单盘超时<br>与阵列恢复</h1><div class="note">点击正文中带上标的链接，查看本地内核版本的源码或文档摘录。图和表在窄屏可横向滑动。</div><nav><h3>上篇 · 故障发生过程</h3><a href="#A1"><b>A1</b><span>一块盘超时，为什么整个阵列都在等？</span></a><a href="#A2"><b>A2</b><span>其他盘何时开始等待？</span></a><a href="#A3"><b>A3</b><span>为什么健康盘也被标记为需要复位？</span></a><a href="#A4"><b>A4</b><span>从复位请求到实际的 COMRESET</span></a><a href="#A5"><b>A5</b><span>为什么上游采用保守恢复？</span></a><a href="#A6"><b>A6</b><span>为什么阵列会长时间卡住，甚至掉盘？</span></a><a href="#A7"><b>A7</b><span>怎样在现场验证这条因果链？</span></a><a href="#A8"><b>A8</b><span>调用路径速查：从 SCSI 到 PMP</span></a><h3>下篇 · 补丁方案与验证</h3><a href="#B1"><b>B1</b><span>如何把复位范围限制在故障盘</span></a><a href="#B2"><b>B2</b><span>第一步：切断同一故障盘反复触发 EH 的循环</span></a><a href="#B3"><b>B3</b><span>第二步：何时允许只复位 B？</span></a><a href="#B4"><b>B4</b><span>补丁应在哪个时点改变决策？</span></a><a href="#B5"><b>B5</b><span>失败路径：隔离、回退和收尾</span></a><a href="#B6"><b>B6</b><span>如何拆分补丁、采集证据？</span></a><a href="#B7"><b>B7</b><span>如何证明原问题得到改善？</span></a><a href="#B8"><b>B8</b><span>验收记录与上线决策</span></a></nav></aside>
+<aside><small>LINUX 5.10.276　 /　 LIBATA</small><h1>SATA PMP 单盘超时<br>与阵列恢复</h1><div class="note">点击正文中带上标的链接，查看本地内核版本的源码或文档摘录。图和表在窄屏可横向滑动。</div><nav><h3>上篇 · 故障发生过程</h3><a href="#A1"><b>A1</b><span>一块盘超时，为什么整个阵列都在等？</span></a><a href="#A2"><b>A2</b><span>其他盘何时开始等待？</span></a><a href="#A3"><b>A3</b><span>为什么健康盘也被标记为需要复位？</span></a><a href="#A4"><b>A4</b><span>从复位请求到实际的 COMRESET</span></a><a href="#A5"><b>A5</b><span>为什么上游采用保守恢复？</span></a><a href="#A6"><b>A6</b><span>为什么阵列会长时间卡住，甚至掉盘？</span></a><a href="#A7"><b>A7</b><span>怎样在现场验证这条因果链？</span></a><a href="#A8"><b>A8</b><span>调用路径速查：从 SCSI 到 PMP</span></a><h3>下篇 · 补丁方案与验证</h3><a href="#B1"><b>B1</b><span>如何把复位范围限制在故障盘</span></a><a href="#B2"><b>B2</b><span>第一步：切断同一故障盘反复触发 EH 的循环</span></a><a href="#B3"><b>B3</b><span>第二步：何时允许只复位 B？</span></a><a href="#B4"><b>B4</b><span>补丁应在哪个时点改变决策？</span></a><a href="#B5"><b>B5</b><span>失败路径：隔离、回退和收尾</span></a><a href="#B6"><b>B6</b><span>如何拆分补丁、采集证据？</span></a><a href="#B7"><b>B7</b><span>如何证明原问题得到改善？</span></a><a href="#B8"><b>B8</b><span>验收记录与上线决策</span></a><h3>附录 · 可应用的代码</h3><a href="#C1"><b>C1</b><span>实现与复测</span></a><a href="#C2"><b>C2</b><span>完整补丁与测试记录</span></a></nav></aside>
 <main><article class="s0" id="A1"><div class="tab"><b>A1</b> 故障分析  /  源码依据</div><h2>一块盘超时，为什么整个阵列都在等？</h2><p><strong>故障分析 · Linux 5.10.276</strong>　以标准 AHCI、libata 和 SATA 端口倍增器（Port Multiplier，简称 PMP 或 PM）为例。以下结论来自本地源码；四盘拓扑和 RAID5 写入是教学示例，未使用现场日志。</p>
 <blockquote>
 <p><strong>结论</strong>　一次仍未完成的单盘命令超时，可以先让同一 PMP 下所有盘暂停接收新 I/O，再触发上行链路及各下行链路复位。即使其余三块盘完全健康，依赖它们的阵列请求也可能一起等待。</p>
@@ -517,9 +520,8 @@ dmesg | grep -Ei 'ata[0-9]|ahci|pmp|fbs|md/raid|I/O error'
 </tbody>
 </table>
 <p>字段可叠加其他位，应按位判断。上行的 TIMEOUT 可能从 B 传播而来；单看 <code>.15</code> 的错误掩码，不能认定 PMP 芯片是故障源。</p>
-</article><article class="s1" id="B1"><div class="tab"><b>B1</b> 补丁设计  /  待验证</div><h2>如何把复位范围限制在故障盘</h2><p><strong>补丁设计评审稿 · Linux 5.10.276</strong>　延续<a href="#A1">故障分析</a>的四盘示例。以下“改后”均为满足前提后的设计预期；尚无可执行补丁、硬件适配结论或实测数据。未知控制器和 PMP 组合默认走原流程。</p>
-<blockquote>
-<p><strong>建议分两步实施。</strong> 先统计并限制同一故障盘反复触发恢复，再针对有硬件依据的组合尝试局部复位。第一步能减少反复停顿；只有第二步成功，才有机会免去首次上行和健康盘复位。</p>
+</article><article class="s1" id="B1"><div class="tab"><b>B1</b> 补丁设计  /  待验证</div><h2>如何把复位范围限制在故障盘</h2><p><strong>补丁设计评审稿 · Linux 5.10.276</strong>　延续<a href="#A1">故障分析</a>的四盘示例。以下“改后”均为满足前提后的设计预期；<a href="#C1">附录列出 5 个补丁及 12 项 KUnit 测试</a>。局部恢复仅在模拟端口验证过，通用 AHCI 仍走标准恢复。</p>
+<blockquote><p><strong>当前实现范围。</strong> 默认只记账。可选策略仅限制已重试过的普通读请求，未实现自动隔离、阵列授权或换盘管理。</p></blockquote><blockquote><p><strong>建议分两步实施。</strong> 先统计并限制同一故障盘反复触发恢复，再针对有硬件依据的组合尝试局部复位。第一步能减少反复停顿；只有第二步成功，才有机会免去首次上行和健康盘复位。</p>
 </blockquote>
 <figure aria-label="图 6：同为 B 盘超时，基线、仅限重试和局部恢复成功三种场景的复位范围"><svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1080 329" lang="zh-CN" role="img">
 <title>图 6 · 同一故障，三种处理方式的首次恢复范围</title>
@@ -748,7 +750,7 @@ dmesg | grep -Ei 'ata[0-9]|ahci|pmp|fbs|md/raid|I/O error'
 <li>只有驱动证明安全，才在 SCSI 仍停发、EH 仍独占时<a href="#B4" data-cite="B4-3" title="查看 libata-eh.c:1134–1149">按协议解冻端口<sup>3</sup></a>，允许内部管理命令。核对 <a href="#B4" data-cite="B4-4" title="查看 libata-pmp.c:729–748">PMP 产品 ID<sup>4</sup></a>、控制通路、连接状态与拓扑；产品 ID 一致本身不足以证明同一设备。</li>
 <li>仅对这次明确归因的 B 超时，抑制<a href="#B4" data-cite="B4-5" title="查看 libata-eh.c:2031–2033">向上复制 TIMEOUT<sup>5</sup></a>。保留 B 的错误及 RESET，也保留其他来源的错误。分析发现新异常立即退出局部模式，走公共恢复。</li>
 </ol>
-<h3>控制流程示意（伪代码，不是可应用的 diff）</h3>
+<h3>控制流程示意</h3><p>实际入口见 <a href="#diff0004">0004 · sata_pmp_error_handler()</a>。当前补丁在局部恢复失败时交回标准恢复；图中的隔离分支留给阵列策略实现。</p>
 <pre><code class="language-text">保存原始事件；保留标准 SCSI 接管与 ATA 冻结
 若不满足准入条件：进入原有 EH
 若硬件未能安全停止旧命令：保持保护，转标准端口恢复
@@ -793,7 +795,7 @@ dmesg | grep -Ei 'ata[0-9]|ahci|pmp|fbs|md/raid|I/O error'
 <p><strong>2．禁用标志并不等于永久隔离。</strong> <a href="#B5" data-cite="B5-3" title="查看 libata-pmp.c:864–893">禁用链路处理函数<sup>3</sup></a>为了恢复热插拔检测，可能主动执行硬复位；<a href="#B5" data-cite="B5-4" title="查看 libata-pmp.c:360–367">重新挂接 PMP<sup>4</sup></a>还会清空链路标志。建议单独维护“策略隔离”状态，检查自动探测、重试、事件通知和人工扫描入口。保留有控制的换盘与重新接入流程，不改通用禁用语义。</p>
 <p><strong>3．离线必须向上层交代请求结果。</strong> 参考 <a href="#B5" data-cite="B5-5" title="查看 libata-eh.c:1242–1267"><code>ata_eh_detach_dev()</code><sup>5</sup></a> 的离线和热插拔处理。逐个核对失败 QC 的错误与重试资格，再经 <a href="#B5" data-cite="B5-6" title="查看 libata-eh.c:3778–3810"><code>ata_eh_finish()</code><sup>6</sup></a> 和 SCSI 完成队列收尾。不能伪造成功，也不能让已隔离设备被同一请求立即重新激活。</p>
 <p><strong>4．通知、缓存一致性和新事件都要处理。</strong> 复用原有 <a href="#B5" data-cite="B5-7" title="查看 libata-pmp.c:1014–1078">NOTIFY 与 GSCR_ERROR 检查<sup>7</sup></a>，保留 <a href="#B5" data-cite="B5-8" title="查看 libata-eh.c:3170–3216">FLUSH 处理语义<sup>8</sup></a>和 <a href="#B5" data-cite="B5-9" title="查看 libata-eh.c:714–729">EH_PENDING 重入检查<sup>9</sup></a>。如果上行已经复位，仍执行标准全量扫描。隔离盘重接入须核验设备身份及阵列成员状态，不能自动认定数据仍同步。</p>
-</article><article class="s1" id="B6"><div class="tab"><b>B6</b> 补丁设计  /  待验证</div><h2>如何拆分补丁、采集证据？</h2><p>建议把策略和硬件适配拆开评审。以下编号是拟议提交顺序，所有新增字段、开关、回调和事件均为设计项。默认关闭行为变更，未适配平台保持原有处理。</p>
+</article><article class="s1" id="B6"><div class="tab"><b>B6</b> 补丁设计  /  待验证</div><h2>如何拆分补丁、采集证据？</h2><p>建议把策略和硬件适配拆开评审。下表为设计目标，<a href="#C1">实际交付范围见附录</a>。自动隔离和具体芯片实现仍待完成。默认关闭行为变更，未适配平台保持原有处理。</p>
 <table>
 <thead>
 <tr>
@@ -827,12 +829,12 @@ dmesg | grep -Ei 'ata[0-9]|ahci|pmp|fbs|md/raid|I/O error'
 </table>
 <h3>事件应能回答“谁先出错，谁真正被复位”</h3>
 <p>建议携带事件编号、连接代次、单调时间、ATA 端口、PMP 号、QC tag、原始错误来源、动作、复位方式、返回值与回退原因。中断清除或引擎重启前保存必要的硬件状态。区分原始错误和派生错误，计数同时覆盖 <a href="#B6" data-cite="B6-1" title="查看 libahci.c:1572–1585">AHCI 上行<sup>1</sup></a>、<a href="#B6" data-cite="B6-2" title="查看 libata-core.c:3585–3595">下行默认硬复位<sup>2</sup></a>与直接调用 <code>sata_link_hardreset()</code> 的旁路。</p>
-<p>以下是<strong>拟新增事件的示意输出</strong>，用于说明验收目标：</p>
-<pre><code class="language-text">id=42 port=1 pmp=01 event=timeout origin=scsi tag=7
-id=42 port=1 event=scope mode=local reason=controller_safe
-id=42 port=1 pmp=01 event=reset method=hard rc=-EAGAIN
-id=42 port=1 pmp=01 event=reset method=soft rc=0
-id=42 port=1 event=finish host_resets=0 peer_resets=0
+<p>以下是按 <code>libata:ata_pmp_eh</code> 格式写的<strong>示例片段</strong>，省略冻结和收尾等事件，字段解释见<a href="#trace">附录</a>。示例中的 -11 对应 x86_64 的 -EAGAIN。</p>
+<pre><code class="language-text">ata1.01 seq=42 event=scsi_timeout tag=7 rc=0
+ata1.01 seq=42 event=local_begin tag=7 rc=0
+ata1.01 seq=42 event=hardreset tag=-1 rc=-11
+ata1.01 seq=42 event=softreset tag=-1 rc=0
+ata1.01 seq=42 event=local_done tag=7 rc=0
 </code></pre>
 <p><code>-EAGAIN</code> 在此例中指<a href="#B6" data-cite="B6-3" title="查看 libata-eh.c:2447–2456">在线链路要求追加软复位<sup>3</sup></a>。同一目标可能有多次回调，因此验收应同时统计<strong>被复位的不同链路</strong>和<strong>各方法的调用次数</strong>。</p>
 </article><article class="s1" id="B7"><div class="tab"><b>B7</b> 补丁设计  /  待验证</div><h2>如何证明原问题得到改善？</h2><p><strong>测试前提</strong>　使用可丢弃数据和可控故障设备，在同一套 Host、PMP、固件、磁盘及负载下，分别测试原版、仅限重试版、启用局部恢复版。先确认原版可复现，再比较相同故障。切勿在生产阵列做拔盘或写入故障注入。</p>
@@ -969,7 +971,1866 @@ id=42 port=1 event=finish host_resets=0 peer_resets=0
 <blockquote>
 <p><strong>决策建议</strong>　先交付观测与重试控制。只有实机能证明旧命令已安全终止，并且局部恢复的正反用例都通过，才启用第二步。若要求同组其他盘持续派发，需另行设计 EH 之前的硬件中止路径或改变拓扑。</p>
 </blockquote>
-</article></main>
+</article><article id="C1" class="s1"><div class="tab"><b>C1</b>实现与复测</div><h2>单盘读超时的 C 实现与复测</h2><p><strong>这组补丁在普通 AHCI 机器上能做什么？</strong> 可以记录原始超时和复位回调，也可以选择提前结束同一设备上已经重试过的读请求。首次超时仍可能复位整个 PMP。只有平台驱动能保证旧 DMA 和迟到完成不再影响任何命令槽时，才允许走局部恢复。</p>
+<p><strong>当前没有任何真实控制器获准进入局部恢复。</strong> 本次用 KUnit 模拟控制器、PMP 和两块盘，运行内核的错误分析、内部管理命令、复位循环、重新验证和完成路径。12 项测试通过。实机安全性、阵列 I/O 和延迟收益均待验证。</p>
+<h3>1. 补丁顺序与行为边界</h3>
+<p>按编号顺序应用。每个文件都是含上下文的 Git 补丁，<code>-</code> 标出原代码，<code>+</code> 标出新代码。只想采集现场证据时，可单独应用 0001。</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>改动及入口</th>
+<th>默认行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#diff0001">0001 · 追踪</a></td>
+<td><code>libata-eh.c</code>、<code>libata-pmp.c</code>、<code>include/trace/events/libata.h</code>、<code>include/linux/libata.h</code></td>
+<td>增加 <code>libata:ata_pmp_eh</code>，按需打开 trace</td>
+</tr>
+<tr>
+<td><a href="#diff0002">0002 · 重试限制</a></td>
+<td>在 SCSI 确认超时时保留来源，按 <code>ata_device</code> 记录时间，恢复后决定读重试</td>
+<td>只记账，<code>pmp_limit_read_retry=0</code></td>
+</tr>
+<tr>
+<td><a href="#diff0003">0003 · AHCI 检查</a></td>
+<td><code>libahci.c</code>、<code>ahci.h</code>、<code>include/linux/libata.h</code> 增加检查及平台回调</td>
+<td>平台回调为空，拒绝提前解冻</td>
+</tr>
+<tr>
+<td><a href="#diff0004">0004 · 单链路恢复</a></td>
+<td><code>libata-pmp.c</code> 准入与回退，<code>libata-eh.c</code> 控制传播和局部重试，两个 libata 头文件声明接口及状态</td>
+<td><code>pmp_local_read=0</code>，保留原恢复顺序</td>
+</tr>
+<tr>
+<td><a href="#diff0005">0005 · KUnit</a></td>
+<td><code>Kconfig</code> 和 <code>libata-pmp-test.c</code>，通过同一编译单元测试内部函数</td>
+<td><code>CONFIG_SATA_PMP_KUNIT_TEST</code> 默认关闭，要求内建 ATA 和 KUnit</td>
+</tr>
+</tbody>
+</table>
+<p>通用 SCSI 派发、写入、FLUSH、非 PMP 端口和原有的上行复位后全量扫描规则保持原样。结构体布局有变，需用同一份源码和配置重编依赖模块，禁止与原内核二进制模块混用。</p>
+<h3>2. 在哪里识别超时，怎样避免重试过度</h3>
+<p><a href="#C1" data-cite="B4-1" title="查看 drivers/ata/libata-eh.c  ·  L604–638">原始代码<sup>源码</sup></a>在 <code>ap-&gt;lock</code> 下查找仍活动且尚未失败的 QC，标记 <code>AC_ERR_TIMEOUT</code> 和 <code>ATA_QCFLAG_FAILED</code>。fast-drain 也可能设置超时位。仅依据最后的错误掩码，无法判定哪条命令先超时。</p>
+<p><a href="#diff0002">新增来源标记</a>只在 SCSI 工作队列有一条命令、原 QC 无其他错误、端口此前没有冻结或待处理 EH 时设置。冻结动作保留。在 <code>sata_pmp_error_handler()</code> 进入错误分析之前，<a href="#diff0002"><code>pmp_single_read()</code></a> 再核对：</p>
+<ul>
+<li>本轮第一次处理，只有一个活动链路、一个活动槽；内置命令、fast-drain 连带失败和多条 NCQ 命令都不进入。</li>
+<li>请求为 <code>REQ_OP_READ</code>，CDB 是 <code>READ_6/10/16</code>，ATA 指令是 <code>READ DMA</code>、<code>READ DMA EXT</code> 或 <code>READ FPDMA QUEUED</code>，方向为 <code>DMA_FROM_DEVICE</code>。</li>
+<li>已绑定的 SCSI 设备一致，所有链路的 EH 快照和新事件均无额外错误或动作。多条命令一起超时仍有追踪记录，策略跳过本轮。</li>
+</ul>
+<p>每个设备保存上次符合条件的 <code>ktime_get_boottime_ns()</code> 时间。相邻两次间隔 <strong>≤ 60 秒</strong>算重复；这包括 EH 耗时和系统休眠时间。设备禁用、重新初始化、PMP 重新挂接或本次恢复复核失败时清除。普通 IDENTIFY 成功不会清除。该状态只覆盖当前设备对象的生命周期，不提供持久设备身份或阵列授权。</p>
+<p>原版 <a href="#C1" data-cite="B5-6" title="查看 drivers/ata/libata-eh.c  ·  L3778–3810"><code>ata_eh_finish()</code><sup>源码</sup></a> 按 <code>ATA_QCFLAG_RETRY</code> 分支。本次保留此函数，先在恢复成功后执行<a href="#diff0002">状态复核和重试判断</a>：</p>
+<pre><code class="language-c">static bool pmp_end_read_retry(struct ata_queued_cmd *qc, bool repeat, bool limit)
+{
+&#9;if (!limit || !repeat || qc-&gt;scsicmd-&gt;retries &lt;= 0 ||
+&#9;    qc-&gt;scsicmd-&gt;allowed &lt;= qc-&gt;scsicmd-&gt;retries)
+&#9;&#9;return false;
+
+&#9;qc-&gt;flags &amp;= ~ATA_QCFLAG_RETRY;
+&#9;return true;
+}
+</code></pre>
+<p>例如，B 在 <code>t=0</code> 超时，恢复后同一读请求重试，<code>t=45s</code> 再超时。开关已打开、原请求仍有有限重试额度、本轮恢复成功且复核干净时，记录 <code>end_retry</code>，由 <a href="#C1" data-cite="C1-1" title="查看 drivers/ata/libata-eh.c  ·  L1180–1185"><code>ata_eh_qc_complete()</code><sup>源码</sup></a> 消耗剩余 SCSI 重试额度并按原错误完成。若第二次是全新读请求，<code>retries=0</code>，仍保留重试。设备时间窗可以涵盖不同请求，SCSI 已用重试次数也可能来自其他错误。</p>
+<p><strong>代价：</strong> 可能更早向上层报告读错误，阵列管理层可能据此降级。此策略不会缩短首次硬件清理，也不会阻止后续新读触发 EH。未实现自动隔离、重建或跨请求禁止派发。</p>
+<h3>3. 控制器先证明安全，才允许内部命令</h3>
+<p><a href="#C1" data-cite="B4-2" title="查看 drivers/ata/libahci.c  ·  L2086–2115">原版 <code>ahci_error_handler()</code><sup>源码</sup></a> 对冻结端口直接进入 PMP EH。新路径增加两个 <code>ata_port_operations</code> 回调：<code>pmp_quiesce(qc)</code> 可在锁外睡眠，<code>pmp_ready(ap)</code> 在 <code>ap-&gt;lock</code> 下执行，只做非阻塞检查。</p>
+<p><a href="#diff0003">AHCI 实现节选</a>：</p>
+<pre><code class="language-c">if (!hpriv-&gt;pmp_fence_read)
+&#9;return -EOPNOTSUPP;
+
+spin_lock_irqsave(ap-&gt;lock, flags);
+active = readl(port + PORT_CMD_ISSUE) | readl(port + PORT_SCR_ACT);
+valid = qc-&gt;hw_tag &lt; AHCI_MAX_CMDS &amp;&amp; active == BIT(qc-&gt;hw_tag) &amp;&amp;
+&#9;(ap-&gt;pflags &amp; ATA_PFLAG_FROZEN) &amp;&amp; !(ap-&gt;pflags &amp; ATA_PFLAG_EH_PENDING) &amp;&amp;
+&#9;!readl(port + PORT_IRQ_MASK) &amp;&amp; ahci_pmp_state_ok(ap);
+spin_unlock_irqrestore(ap-&gt;lock, flags);
+if (!valid)
+&#9;return -EBUSY;
+return hpriv-&gt;pmp_fence_read(qc);
+</code></pre>
+<p>检查包括 FBS 实际启用、支持 SNotification、上行在线、无 SError/通知/待处理中断、无 SDE/DEC，且 <code>PxCI | PxSACT</code> 只含目标硬件槽。完成后再要求引擎与 FIS 接收运行、CLO 清除、命令槽空、任务文件状态和中断掩码符合阶段要求。</p>
+<p><strong>平台仍需实现的部分：</strong> <a href="#diff0003"><code>ahci_host_priv.pmp_fence_read</code></a> 必须核对主控、PMP 与固件版本，依据芯片协议终止原传输，保证迟到的 FIS、完成和 DMA 不会作用于复用的槽。成功返回前恢复引擎与 FBS、保持中断屏蔽；保留 QC、DMA 映射和 EH 的完成权。失败时仍要允许标准复位。<code>-EOPNOTSUPP</code> 表示未操作硬件。禁止只返回成功，或仅用 <code>ahci_kick_engine()</code>、CLO、空槽快照作保证。</p>
+<h3>4. 只复位 B 的执行顺序</h3>
+<p>原版 <a href="#C1" data-cite="A4-2" title="查看 drivers/ata/libata-pmp.c  ·  L1122–1128"><code>sata_pmp_error_handler()</code><sup>源码</sup></a> 先运行 <code>ata_eh_autopsy()</code>。冻结时读取下行 PSCR 的内部命令会被拒绝，健康盘也会获得 <code>RESET</code>。等到 <code>recover()</code> 才解冻已经太晚。</p>
+<ol>
+<li><strong>分析之前。</strong> <a href="#diff0004">检查拓扑及控制器</a>。首版要求所有下行均接有 ATA 盘、启用 PMP 通知、主机与下行均为最大性能电源策略，并排除禁用、限制复位或强制设备类别的链路。平台成功后，锁内复核 QC、事件和控制器，随后按原 <code>thaw</code> 协议解冻。SCSI 此时仍停发。</li>
+<li><strong>内部命令恢复之后。</strong> 重读 GSCR，对比厂商、产品、版本、端口数和通知配置，核对 <code>GSCR_ERROR</code>、上行和下行的 <code>SCR_STATUS/ERROR</code>、<code>SCR_NOTIFICATION</code>。验证通过才把本轮目标写入 <code>ap-&gt;link.eh_context.pmp_local</code>。同型号 PMP 的物理身份仍须平台保证。</li>
+<li><strong>保留通用错误分析。</strong> <a href="#diff0004">传播条件改动</a>如下，仅当目标匹配、只有一个失败 QC 且错误为纯超时时，才免去向上复制。B 自己的错误和复位请求保留。</li>
+</ol>
+<pre><code class="language-diff">-&#9;if ((all_err_mask &amp; AC_ERR_TIMEOUT) &amp;&amp; !ata_is_host_link(link))
++&#9;if ((all_err_mask &amp; AC_ERR_TIMEOUT) &amp;&amp; !ata_is_host_link(link) &amp;&amp;
++&#9;    (ap-&gt;link.eh_context.pmp_local != link ||
++&#9;     all_err_mask != AC_ERR_TIMEOUT || nr_failed != 1))
+         ap-&gt;link.eh_context.i.err_mask |= AC_ERR_TIMEOUT;
+</code></pre>
+<ol start="4">
+<li><strong>只允许 B 有复位动作。</strong> <a href="#diff0004">复核各链路动作</a>，临时关闭 NOTIFY，复用 <code>ata_eh_recover()</code>。局部模式将目标 <code>max_tries</code> 限为 1。一次尝试允许硬复位返回 <code>-EAGAIN</code> 后追加 SRST。复位须实际执行并识别 ATA 设备；身份、模式或链路检查失败就退出局部尝试。成功时恢复 NOTIFY 并复核通路。</li>
+<li><strong>失败回退。</strong> 入口不支持时维持原冻结流程；操作后失败则<a href="#diff0004">重新冻结并追加上行复位</a>。原路径负责重新配置 PMP、全量扫描和通知处理。下方函数不会统一清除健康盘的错误，也不直接完成原 QC。</li>
+</ol>
+<pre><code class="language-c">static void pmp_escalate(struct ata_queued_cmd *qc, int rc)
+{
+&#9;struct ata_port *ap = qc-&gt;ap;
+&#9;struct ata_eh_context *host = &amp;ap-&gt;link.eh_context;
+
+&#9;host-&gt;pmp_local = NULL;
+&#9;host-&gt;i.err_mask |= AC_ERR_TIMEOUT;
+&#9;host-&gt;i.action |= ATA_EH_RESET;
+&#9;ata_eh_freeze_port(ap);
+&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;fallback&quot;, qc-&gt;tag, rc);
+}
+</code></pre>
+<p><a href="#diff0004">调用者</a>只做一次 autopsy，最后统一交给 <code>ata_eh_finish()</code>。局部准入被拒绝或局部恢复失败时，本轮不提前结束读重试。两项开关独立配置；在无适配的 AHCI 上测试重试限制时应保持 <code>pmp_local_read=0</code>。</p>
+<h3>5. 应用、编译与回滚</h3>
+<p>在本仓库根目录执行。以下例子假定旁边有干净的 <code>linux-5.10.276</code> 源码目录。需要 Git、Python 3、常规内核构建环境和 <code>qemu-system-x86_64</code>。在新建副本中操作，任何一步失败即停止。</p>
+<pre><code class="language-bash">set -eu
+repo=$PWD
+work=$(mktemp -d)
+cp -a ../linux-5.10.276 &quot;$work/src&quot;
+for patch in &quot;$repo&quot;/patches/000*.patch; do
+    git -C &quot;$work/src&quot; apply --check --whitespace=error &quot;$patch&quot;
+    git -C &quot;$work/src&quot; apply --whitespace=error &quot;$patch&quot;
+done
+make -C &quot;$work/src&quot; O=&quot;$work/obj&quot; x86_64_defconfig
+make -C &quot;$work/src&quot; O=&quot;$work/obj&quot; -j8 drivers/ata/
+python3 &quot;$repo/tests/run-kunit.py&quot; --source &quot;$work/src&quot; -j8
+</code></pre>
+<p>脚本单独生成 x86_64 <code>tinyconfig</code>，内建 ATA、PMP、AHCI、KUnit 和测试套件，编译 <code>bzImage</code>，在无磁盘的 QEMU TCG 中启动。收到 12 条用例结果和套件通过行后停止虚拟机，无需挂载根文件系统。已有测试镜像时可使用 <code>--kernel /path/to/bzImage</code>。</p>
+<p><strong>开关。</strong> <code>CONFIG_SATA_PMP=y</code> 时，内建 libata 可通过启动参数 <code>libata.pmp_limit_read_retry=1</code> 或 <code>libata.pmp_local_read=1</code> 单独试验。模块形式使用同名参数去掉 <code>libata.</code> 前缀。参数权限 <code>0444</code>，加载后只读。两个开关默认均为 0。要撤销内核行为变更，请重新引导至原内核及配套模块。不要在使用中的存储栈上热卸载 libata。回滚内核无法撤销已报告的 I/O 错误或阵列状态变化。</p>
+<p><strong>撤销源码改动。</strong> 若上面 5 份补丁均已应用，且没有在这些文件上继续开发，可以在同一 Bash 会话中倒序撤销。此步骤只影响测试源码副本。</p>
+<pre><code class="language-bash">for n in 5 4 3 2 1; do
+    patch=(&quot;$repo&quot;/patches/000&quot;$n&quot;-*.patch)
+    git -C &quot;$work/src&quot; apply -R --check &quot;${patch[0]}&quot;
+    git -C &quot;$work/src&quot; apply -R &quot;${patch[0]}&quot;
+done
+</code></pre>
+<p><a id="trace"></a></p>
+<h3>6. 如何读实际日志</h3>
+<p>在有 tracefs 的测试内核上，使用独立 trace 实例记录，避免清空系统全局缓冲区。以下命令需 root 权限。只观测已有故障或在可丢弃数据的实验台上复现。</p>
+<pre><code class="language-bash">trace=/sys/kernel/tracing/instances/pmp-observe
+mkdir &quot;$trace&quot;
+echo 1 &gt; &quot;$trace/events/libata/ata_pmp_eh/enable&quot;
+# 观测期间保留此实例；采集结束后执行：
+echo 0 &gt; &quot;$trace/events/libata/ata_pmp_eh/enable&quot;
+cat &quot;$trace/trace&quot; &gt; pmp-eh.log
+rmdir &quot;$trace&quot;
+</code></pre>
+<p>事件格式为 <code>ata&lt;端口&gt;.&lt;PMP号&gt; seq=&lt;轮次&gt; event=&lt;名称&gt; tag=&lt;软件槽&gt; rc=&lt;返回值&gt;</code>。按端口、时间和 <code>seq</code> 关联；<code>tag=-1</code> 表示链路或端口事件。<code>seq</code> 在已挂接 PMP 的 SCSI 命令错误处理入口递增，之前的 <code>fastdrain</code> 可能仍是前一个值。PMP 已拆离时 <code>recover_done</code> 的上行编号可能已回到 0。</p>
+<table>
+<thead>
+<tr>
+<th>事件</th>
+<th>可得出的结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scsi_timeout</code>、<code>fastdrain</code>、<code>frozen</code></td>
+<td>区分原始超时、连带标记和冻结</td>
+</tr>
+<tr>
+<td><code>single_read</code>、<code>repeat_read</code>、<code>end_retry</code></td>
+<td>区分候选读、重复候选和实际终止重试；重复记录本身不会改变完成结果</td>
+</tr>
+<tr>
+<td><code>local_denied</code>、<code>local_begin</code>、<code>fallback</code>、<code>local_done</code></td>
+<td>准入拒绝、通路校验通过、升级、局部复核成功。准备阶段失败可同时记录 <code>fallback</code> 与 <code>local_denied</code></td>
+</tr>
+<tr>
+<td><code>hardreset</code>、<code>softreset</code>、<code>disabled_hardreset</code></td>
+<td>回调返回后记录。按目标去重得到复位范围；同一链路的硬复位和后续 SRST 分别计次</td>
+</tr>
+<tr>
+<td><code>recover_done</code></td>
+<td>软件恢复函数返回值；业务 I/O 结果、物理信号及耗时需要另测</td>
+</tr>
+</tbody>
+</table>
+<h3>7. 已验证与待验证</h3>
+<table>
+<thead>
+<tr>
+<th>环境或用例</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux 5.10.276 干净副本</td>
+<td>5 份补丁顺序应用、逆序撤销、重新应用均成功；9 个相关路径分别核对原版与开发版，文件逐字节一致</td>
+</tr>
+<tr>
+<td>x86_64、GCC 15.2，<code>CONFIG_SATA_PMP=y/n</code></td>
+<td>两种配置均完成 <code>drivers/ata/</code> 编译</td>
+</tr>
+<tr>
+<td><code>CONFIG_ATA=m</code>、<code>CONFIG_SATA_AHCI=m</code>、<code>CONFIG_SATA_PMP=y</code></td>
+<td>已生成 <code>libata.ko</code>、<code>libahci.ko</code>、<code>ahci.ko</code>，核对版本、依赖和参数；未加载模块</td>
+</tr>
+<tr>
+<td>QEMU 10.2.1 TCG、内建 KUnit</td>
+<td><a href="#tap">12/12 通过</a>，<a href="#diff0005">完整测试代码</a></td>
+</tr>
+</tbody>
+</table>
+<p>下表的次数来自模拟回调的计数器和端口位图。场景中有 A、B 两块盘；<code>.15</code> 是 PMP 控制口，<code>.00</code> 是健康盘 A，<code>.01</code> 是故障盘 B。</p>
+<table>
+<thead>
+<tr>
+<th>KUnit 用例</th>
+<th>实际验证的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pmp_frozen_test</code></td>
+<td>无安全回调时，冻结导致 A 的 SCR 读取失败并追加 <code>RESET</code> 和 <code>probe_mask</code>。标准路径共 3 次硬复位，命中 <code>.15</code>、<code>.00</code>、<code>.01</code>，两块盘均重新识别，B 仍有重试资格</td>
+</tr>
+<tr>
+<td><code>pmp_local_success_test</code></td>
+<td>只对 <code>.01</code> 硬复位 1 次，IDENTIFY 和模式设置各 1 次，NOTIFY 恢复</td>
+</tr>
+<tr>
+<td><code>pmp_followup_test</code></td>
+<td>硬复位返回 <code>-EAGAIN</code>，追加 1 次 SRST，两个回调只命中 <code>.01</code></td>
+</tr>
+<tr>
+<td><code>pmp_reset_error_test</code></td>
+<td>B 局部复位失败，重新冻结并请求上行复位；解除模拟故障后走完全量恢复。共 4 次硬复位，两盘均重新识别，NOTIFY 与重试资格保留</td>
+</tr>
+<tr>
+<td><code>pmp_finish_test</code></td>
+<td>从 SCSI 超时标记到 EH 完成队列，已重试请求耗尽额度，QC 只完成一次且活动位清零</td>
+</tr>
+</tbody>
+</table>
+<p>其他 7 项覆盖超时来源、60 秒边界、挂起事件、控制器复核、PMP 身份、健康盘新错误和换盘。日志中的 <code>failed to read SCR</code>、<code>reset failed</code> 和身份不符是这些场景的预期输出。<code>ATA_EHI_QUIET</code> 可抑制部分复位日志，不能通过数 <code>hard resetting link</code> 行来推算复位次数。</p>
+<p>两次从干净副本构建测试内核与模块时，GCC 15.2 在未修改的 <code>scripts/mod/modpost.c:857</code> 提示丢弃 <code>const</code> 限定符，构建成功。</p>
+<p>测试直接调用 libata 的恢复函数，用模拟回调代替硬件。没有运行真实 AHCI MMIO、DMA、FIS、磁盘读写、完整 SCSI 重派发和阵列管理。接入具体平台前须核对芯片手册、固件和拓扑，并按<a href="#B7">故障注入及验收表</a>逐项验证。</p>
+<template id="srcC1-1" data-file="drivers/ata/libata-eh.c  ·  L1180–1185">1180   void ata_eh_qc_complete(struct ata_queued_cmd *qc)
+1181   {
+1182       struct scsi_cmnd *scmd = qc-&gt;scsicmd;
+1183       scmd-&gt;retries = scmd-&gt;allowed;
+1184       __ata_eh_qc_complete(qc);
+1185   }</template></article><article id="C2" class="s1"><div class="tab"><b>C2</b>代码与证据</div><h2>完整补丁与测试记录</h2><p>按编号应用。点击文件名展开差异，也可下载到本地。</p><details id="diff0001"><summary>0001-trace-pmp-eh.patch</summary><a href="#" download="0001-trace-pmp-eh.patch">下载此补丁</a><pre><code>From bbbc849d55a14a934c97bc6cdbba51ea5c107fba Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
+Date: Fri, 1 Jan 2027 11:05:17 +0800
+Subject: [PATCH 1/5] ata: trace PMP timeout origin and actual reset callbacks
+
+Separate SCSI timeouts from fast drain. Trace both reset methods, including follow-up SRST and the disabled-link hardreset bypass.
+---
+ drivers/ata/libata-eh.c       | 24 ++++++++++++++++++++----
+ drivers/ata/libata-pmp.c      | 11 +++++++++--
+ include/linux/libata.h        |  1 +
+ include/trace/events/libata.h | 28 ++++++++++++++++++++++++++++
+ 4 files changed, 58 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
+index e700024..9f4b335 100644
+--- a/drivers/ata/libata-eh.c
++++ b/drivers/ata/libata-eh.c
+@@ -589,6 +589,9 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ &#9;&#9;struct scsi_cmnd *scmd, *tmp;
+ &#9;&#9;int nr_timedout = 0;
+&#32;
++&#9;&#9;if (sata_pmp_attached(ap))
++&#9;&#9;&#9;ap-&gt;pmp_eh_seq++;
++
+ &#9;&#9;/* This must occur under the ap-&gt;lock as we don&#x27;t want
+ &#9;&#9;   a polled recovery to race the real interrupt handler
+&#32;
+@@ -617,6 +620,9 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ &#9;&#9;&#9;&#9;&#9;qc-&gt;err_mask |= AC_ERR_TIMEOUT;
+ &#9;&#9;&#9;&#9;&#9;qc-&gt;flags |= ATA_QCFLAG_FAILED;
+ &#9;&#9;&#9;&#9;&#9;nr_timedout++;
++&#9;&#9;&#9;&#9;&#9;if (sata_pmp_attached(ap))
++&#9;&#9;&#9;&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link,
++&#9;&#9;&#9;&#9;&#9;&#9;&#9;&quot;scsi_timeout&quot;, i, 0);
+ &#9;&#9;&#9;&#9;}
+ &#9;&#9;&#9;} else {
+ &#9;&#9;&#9;&#9;/* Normal completion occurred after
+@@ -634,9 +640,11 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ &#9;&#9; * handler doesn&#x27;t diddle with those qcs.  This must
+ &#9;&#9; * be done atomically w.r.t. setting QCFLAG_FAILED.
+ &#9;&#9; */
+-&#9;&#9;if (nr_timedout)
++&#9;&#9;if (nr_timedout) {
+ &#9;&#9;&#9;__ata_port_freeze(ap);
+-
++&#9;&#9;&#9;if (sata_pmp_attached(ap))
++&#9;&#9;&#9;&#9;trace_ata_pmp_eh(&amp;ap-&gt;link, &quot;frozen&quot;, -1, 0);
++&#9;&#9;}
+&#32;
+ &#9;&#9;/* initialize eh_tries */
+ &#9;&#9;ap-&gt;eh_tries = ATA_EH_MAX_TRIES;
+@@ -842,8 +850,11 @@ void ata_eh_fastdrain_timerfn(struct timer_list *t)
+ &#9;&#9; * in-flight qcs as timed out and freeze the port.
+ &#9;&#9; */
+ &#9;&#9;ata_qc_for_each(ap, qc, tag) {
+-&#9;&#9;&#9;if (qc)
+-&#9;&#9;&#9;&#9;qc-&gt;err_mask |= AC_ERR_TIMEOUT;
++&#9;&#9;&#9;if (!qc)
++&#9;&#9;&#9;&#9;continue;
++&#9;&#9;&#9;qc-&gt;err_mask |= AC_ERR_TIMEOUT;
++&#9;&#9;&#9;if (sata_pmp_attached(ap))
++&#9;&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;fastdrain&quot;, tag, 0);
+ &#9;&#9;}
+&#32;
+ &#9;&#9;ata_port_freeze(ap);
+@@ -2611,6 +2622,9 @@ int ata_eh_reset(struct ata_link *link, int classify,
+ &#9;&#9;&#9;ehc-&gt;i.flags |= ATA_EHI_DID_SOFTRESET;
+&#32;
+ &#9;&#9;rc = ata_do_reset(link, reset, classes, deadline, true);
++&#9;&#9;if (sata_pmp_attached(ap))
++&#9;&#9;&#9;trace_ata_pmp_eh(link, reset == hardreset ?
++&#9;&#9;&#9;&#9;&#9; &quot;hardreset&quot; : &quot;softreset&quot;, -1, rc);
+ &#9;&#9;if (rc &amp;&amp; rc != -EAGAIN) {
+ &#9;&#9;&#9;failed_link = link;
+ &#9;&#9;&#9;goto fail;
+@@ -2653,6 +2667,8 @@ int ata_eh_reset(struct ata_link *link, int classify,
+&#32;
+ &#9;&#9;&#9;ata_eh_about_to_do(link, NULL, ATA_EH_RESET);
+ &#9;&#9;&#9;rc = ata_do_reset(link, reset, classes, deadline, true);
++&#9;&#9;&#9;if (sata_pmp_attached(ap))
++&#9;&#9;&#9;&#9;trace_ata_pmp_eh(link, &quot;softreset&quot;, -1, rc);
+ &#9;&#9;&#9;if (rc) {
+ &#9;&#9;&#9;&#9;failed_link = link;
+ &#9;&#9;&#9;&#9;goto fail;
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index 5fa0670..d4ba131 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -10,6 +10,7 @@
+ #include &lt;linux/export.h&gt;
+ #include &lt;linux/libata.h&gt;
+ #include &lt;linux/slab.h&gt;
++#include &lt;trace/events/libata.h&gt;
+ #include &quot;libata.h&quot;
+ #include &quot;libata-transport.h&quot;
+&#32;
+@@ -878,9 +879,10 @@ static int sata_pmp_eh_handle_disabled_links(struct ata_port *ap)
+ &#9;&#9;/* Some PMPs require hardreset sequence to get
+ &#9;&#9; * SError.N working.
+ &#9;&#9; */
+-&#9;&#9;sata_link_hardreset(link, sata_deb_timing_normal,
++&#9;&#9;rc = sata_link_hardreset(link, sata_deb_timing_normal,
+ &#9;&#9;&#9;&#9;ata_deadline(jiffies, ATA_TMOUT_INTERNAL_QUICK),
+ &#9;&#9;&#9;&#9;NULL, NULL);
++&#9;&#9;trace_ata_pmp_eh(link, &quot;disabled_hardreset&quot;, -1, rc);
+&#32;
+ &#9;&#9;/* unconditionally clear SError.N */
+ &#9;&#9;rc = sata_scr_write(link, SCR_ERROR, SERR_PHYRDY_CHG);
+@@ -1121,9 +1123,14 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
+  */
+ void sata_pmp_error_handler(struct ata_port *ap)
+ {
++&#9;bool attached = sata_pmp_attached(ap);
++&#9;int rc;
++
+ &#9;ata_eh_autopsy(ap);
+ &#9;ata_eh_report(ap);
+-&#9;sata_pmp_eh_recover(ap);
++&#9;rc = sata_pmp_eh_recover(ap);
++&#9;if (attached)
++&#9;&#9;trace_ata_pmp_eh(&amp;ap-&gt;link, &quot;recover_done&quot;, -1, rc);
+ &#9;ata_eh_finish(ap);
+ }
+&#32;
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index bd3de7d..542362c 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -853,6 +853,7 @@ struct ata_port {
+ &#9;struct ata_link&#9;&#9;*slave_link;&#9;/* see ata_slave_link_init() */
+&#32;
+ &#9;int&#9;&#9;&#9;nr_pmp_links;&#9;/* nr of available PMP links */
++&#9;unsigned int&#9;&#9;pmp_eh_seq;&#9;/* SCSI EH invocation on this port */
+ &#9;struct ata_link&#9;&#9;*pmp_link;&#9;/* array of PMP links */
+ &#9;struct ata_link&#9;&#9;*excl_link;&#9;/* for PMP qc exclusion */
+&#32;
+diff --git a/include/trace/events/libata.h b/include/trace/events/libata.h
+index 72e785a..5970651 100644
+--- a/include/trace/events/libata.h
++++ b/include/trace/events/libata.h
+@@ -276,6 +276,34 @@ DEFINE_EVENT(ata_qc_complete_template, ata_qc_complete_done,
+ &#9;     TP_PROTO(struct ata_queued_cmd *qc),
+ &#9;     TP_ARGS(qc));
+&#32;
++TRACE_EVENT(ata_pmp_eh,
++
++&#9;TP_PROTO(struct ata_link *link, const char *event, int tag, int rc),
++&#9;TP_ARGS(link, event, tag, rc),
++
++&#9;TP_STRUCT__entry(
++&#9;&#9;__field(unsigned int, port)
++&#9;&#9;__field(unsigned int, seq)
++&#9;&#9;__field(int, pmp)
++&#9;&#9;__field(int, tag)
++&#9;&#9;__field(int, rc)
++&#9;&#9;__string(event, event)
++&#9;),
++
++&#9;TP_fast_assign(
++&#9;&#9;__entry-&gt;port = link-&gt;ap-&gt;print_id;
++&#9;&#9;__entry-&gt;seq = link-&gt;ap-&gt;pmp_eh_seq;
++&#9;&#9;__entry-&gt;pmp = link-&gt;pmp;
++&#9;&#9;__entry-&gt;tag = tag;
++&#9;&#9;__entry-&gt;rc = rc;
++&#9;&#9;__assign_str(event, event);
++&#9;),
++
++&#9;TP_printk(&quot;ata%u.%02d seq=%u event=%s tag=%d rc=%d&quot;,
++&#9;&#9;  __entry-&gt;port, __entry-&gt;pmp, __entry-&gt;seq,
++&#9;&#9;  __get_str(event), __entry-&gt;tag, __entry-&gt;rc)
++);
++
+ TRACE_EVENT(ata_eh_link_autopsy,
+&#32;
+ &#9;TP_PROTO(struct ata_device *dev, unsigned int eh_action, unsigned int eh_err_mask),
+</code></pre></details><details id="diff0002"><summary>0002-limit-read-retry.patch</summary><a href="#" download="0002-limit-read-retry.patch">下载此补丁</a><pre><code>From 2fa5e34673363be4692eb1985982296530dc9c94 Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
+Date: Fri, 1 Jan 2027 11:06:21 +0800
+Subject: [PATCH 2/5] ata: bound repeat PMP read retries after successful EH,
+ opt-in
+
+Track sole ordinary reads across EH invocations. With pmp_limit_read_retry set, withdraw retry only on a repeat within 60 seconds when that request already consumed a retry. Keep normal completion and never shorten controller recovery.
+---
+ drivers/ata/libata-eh.c  |   7 ++
+ drivers/ata/libata-pmp.c | 145 +++++++++++++++++++++++++++++++++++++++
+ include/linux/libata.h   |   4 ++
+ 3 files changed, 156 insertions(+)
+
+diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
+index 9f4b335..bc696f5 100644
+--- a/drivers/ata/libata-eh.c
++++ b/drivers/ata/libata-eh.c
+@@ -587,6 +587,7 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ &#9;spin_lock_irqsave(ap-&gt;lock, flags);
+ &#9;if (ap-&gt;ops-&gt;error_handler) {
+ &#9;&#9;struct scsi_cmnd *scmd, *tmp;
++&#9;&#9;bool single = sata_pmp_attached(ap) &amp;&amp; list_is_singular(eh_work_q);
+ &#9;&#9;int nr_timedout = 0;
+&#32;
+ &#9;&#9;if (sata_pmp_attached(ap))
+@@ -617,6 +618,9 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ &#9;&#9;&#9;&#9;/* the scmd has an associated qc */
+ &#9;&#9;&#9;&#9;if (!(qc-&gt;flags &amp; ATA_QCFLAG_FAILED)) {
+ &#9;&#9;&#9;&#9;&#9;/* which hasn&#x27;t failed yet, timeout */
++&#9;&#9;&#9;&#9;&#9;if (single &amp;&amp; !qc-&gt;err_mask &amp;&amp; !(ap-&gt;pflags &amp;
++&#9;&#9;&#9;&#9;&#9;    (ATA_PFLAG_FROZEN | ATA_PFLAG_EH_PENDING)))
++&#9;&#9;&#9;&#9;&#9;&#9;qc-&gt;flags |= ATA_QCFLAG_PMP_TIMEOUT;
+ &#9;&#9;&#9;&#9;&#9;qc-&gt;err_mask |= AC_ERR_TIMEOUT;
+ &#9;&#9;&#9;&#9;&#9;qc-&gt;flags |= ATA_QCFLAG_FAILED;
+ &#9;&#9;&#9;&#9;&#9;nr_timedout++;
+@@ -1238,6 +1242,9 @@ void ata_dev_disable(struct ata_device *dev)
+ &#9; * track probe failures.  Clear accumulated device error info.
+ &#9; */
+ &#9;ata_ering_clear(&amp;dev-&gt;ering);
++#ifdef CONFIG_SATA_PMP
++&#9;dev-&gt;pmp_read_timeout_ns = 0;
++#endif
+ }
+ EXPORT_SYMBOL_GPL(ata_dev_disable);
+&#32;
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index d4ba131..7c4ce28 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -6,14 +6,23 @@
+  * Copyright (c) 2007  Tejun Heo &lt;teheo@suse.de&gt;
+  */
+&#32;
++#include &lt;linux/blkdev.h&gt;
+ #include &lt;linux/kernel.h&gt;
+ #include &lt;linux/export.h&gt;
+ #include &lt;linux/libata.h&gt;
++#include &lt;linux/moduleparam.h&gt;
+ #include &lt;linux/slab.h&gt;
++#include &lt;scsi/scsi.h&gt;
++#include &lt;scsi/scsi_cmnd.h&gt;
+ #include &lt;trace/events/libata.h&gt;
+ #include &quot;libata.h&quot;
+ #include &quot;libata-transport.h&quot;
+&#32;
++static bool pmp_limit_read_retry;
++module_param(pmp_limit_read_retry, bool, 0444);
++MODULE_PARM_DESC(pmp_limit_read_retry,
++&#9;&#9; &quot;End an already retried PMP read on a repeat timeout (default off)&quot;);
++
+ const struct ata_port_operations sata_pmp_port_ops = {
+ &#9;.inherits&#9;&#9;= &amp;sata_port_ops,
+ &#9;.pmp_prereset&#9;&#9;= ata_std_prereset,
+@@ -363,6 +372,7 @@ static int sata_pmp_init_links (struct ata_port *ap, int nr_ports)
+ &#9;&#9;struct ata_eh_context *ehc = &amp;link-&gt;eh_context;
+&#32;
+ &#9;&#9;link-&gt;flags = 0;
++&#9;&#9;link-&gt;device-&gt;pmp_read_timeout_ns = 0;
+ &#9;&#9;ehc-&gt;i.probe_mask |= ATA_ALL_DEVICES;
+ &#9;&#9;ehc-&gt;i.action |= ATA_EH_RESET;
+ &#9;}
+@@ -1111,6 +1121,117 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
+ &#9;return rc;
+ }
+&#32;
++static bool pmp_ehi_busy(const struct ata_eh_info *ehi)
++{
++&#9;return ehi-&gt;dev || ehi-&gt;serror || ehi-&gt;err_mask || ehi-&gt;action ||
++&#9;       ehi-&gt;probe_mask || ehi-&gt;flags || ehi-&gt;desc_len ||
++&#9;       ehi-&gt;dev_action[0] || ehi-&gt;dev_action[1];
++}
++
++static bool pmp_new_event(struct ata_port *ap)
++{
++&#9;struct ata_link *link;
++
++&#9;if (ap-&gt;pflags &amp; (ATA_PFLAG_EH_PENDING | ATA_PFLAG_PM_PENDING |
++&#9;&#9;&#9;  ATA_PFLAG_SUSPENDED | ATA_PFLAG_UNLOADING |
++&#9;&#9;&#9;  ATA_PFLAG_RESETTING | ATA_PFLAG_SCSI_HOTPLUG |
++&#9;&#9;&#9;  ATA_PFLAG_LOADING | ATA_PFLAG_INITIALIZING))
++&#9;&#9;return true;
++&#9;ata_for_each_link(link, ap, HOST_FIRST) {
++&#9;&#9;if (pmp_ehi_busy(&amp;link-&gt;eh_info) ||
++&#9;&#9;    link-&gt;device-&gt;flags &amp; (ATA_DFLAG_DETACH | ATA_DFLAG_DETACHED))
++&#9;&#9;&#9;return true;
++&#9;}
++&#9;return false;
++}
++
++/* Caller holds ap-&gt;lock. Never infer the culprit from active_link. */
++static struct ata_queued_cmd *pmp_single_read(struct ata_port *ap)
++{
++&#9;const unsigned long required = ATA_QCFLAG_ACTIVE | ATA_QCFLAG_FAILED |
++&#9;&#9;&#9;&#9;       ATA_QCFLAG_IO | ATA_QCFLAG_PMP_TIMEOUT;
++&#9;struct ata_queued_cmd *qc;
++&#9;struct ata_link *link;
++&#9;unsigned int tag;
++
++&#9;if (!sata_pmp_attached(ap) || ap-&gt;eh_tries != ATA_EH_MAX_TRIES ||
++&#9;    !(ap-&gt;pflags &amp; ATA_PFLAG_FROZEN) ||
++&#9;    !(ap-&gt;pflags &amp; ATA_PFLAG_EH_IN_PROGRESS) || pmp_new_event(ap) ||
++&#9;    ap-&gt;nr_active_links != 1 || hweight64(ap-&gt;qc_active) != 1)
++&#9;&#9;return NULL;
++&#9;ata_for_each_link(link, ap, HOST_FIRST) {
++&#9;&#9;if (pmp_ehi_busy(&amp;link-&gt;eh_context.i))
++&#9;&#9;&#9;return NULL;
++&#9;}
++
++&#9;tag = __ffs64(ap-&gt;qc_active);
++&#9;if (tag &gt;= ATA_MAX_QUEUE)
++&#9;&#9;return NULL;
++&#9;qc = __ata_qc_from_tag(ap, tag);
++&#9;if ((qc-&gt;flags &amp; required) != required || qc-&gt;tag != tag ||
++&#9;    qc-&gt;flags &amp; ATA_QCFLAG_SENSE_VALID || qc-&gt;err_mask != AC_ERR_TIMEOUT ||
++&#9;    !qc-&gt;scsicmd || !qc-&gt;scsicmd-&gt;device || !qc-&gt;scsicmd-&gt;request ||
++&#9;    req_op(qc-&gt;scsicmd-&gt;request) != REQ_OP_READ ||
++&#9;    qc-&gt;scsicmd-&gt;device != qc-&gt;dev-&gt;sdev || qc-&gt;dev-&gt;class != ATA_DEV_ATA ||
++&#9;    ata_is_host_link(qc-&gt;dev-&gt;link) || qc-&gt;dma_dir != DMA_FROM_DEVICE ||
++&#9;    qc-&gt;tf.flags &amp; ATA_TFLAG_WRITE)
++&#9;&#9;return NULL;
++
++&#9;switch (qc-&gt;scsicmd-&gt;cmnd[0]) {
++&#9;case READ_6:
++&#9;case READ_10:
++&#9;case READ_16:
++&#9;&#9;if (qc-&gt;tf.command == ATA_CMD_READ || qc-&gt;tf.command == ATA_CMD_READ_EXT ||
++&#9;&#9;    qc-&gt;tf.command == ATA_CMD_FPDMA_READ)
++&#9;&#9;&#9;return qc;
++&#9;}
++&#9;return NULL;
++}
++
++/* A device re-init, disable or PMP re-attach invalidates this timestamp. */
++static bool pmp_repeat_read(struct ata_device *dev, u64 now)
++{
++&#9;u64 last = dev-&gt;pmp_read_timeout_ns;
++
++&#9;dev-&gt;pmp_read_timeout_ns = now;
++&#9;return last &amp;&amp; now - last &lt;= 60ULL * NSEC_PER_SEC;
++}
++
++static bool pmp_read_recovered(struct ata_queued_cmd *qc, u64 stamp)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;struct ata_link *link;
++
++&#9;if (!stamp || qc-&gt;dev-&gt;pmp_read_timeout_ns != stamp ||
++&#9;    !sata_pmp_attached(ap) || qc-&gt;dev-&gt;class != ATA_DEV_ATA ||
++&#9;    qc-&gt;dev-&gt;sdev != qc-&gt;scsicmd-&gt;device || qc-&gt;err_mask != AC_ERR_TIMEOUT ||
++&#9;    !(qc-&gt;flags &amp; ATA_QCFLAG_RETRY) || qc-&gt;flags &amp; ATA_QCFLAG_SENSE_VALID ||
++&#9;    ap-&gt;pflags &amp; ATA_PFLAG_FROZEN || pmp_new_event(ap))
++&#9;&#9;return false;
++
++&#9;ata_for_each_link(link, ap, HOST_FIRST) {
++&#9;&#9;struct ata_eh_info *ehi = &amp;link-&gt;eh_context.i;
++
++&#9;&#9;/* Frozen PSCR reads can add AC_ERR_OTHER on every fan-out. */
++&#9;&#9;if (ehi-&gt;serror || link-&gt;flags &amp; ATA_LFLAG_DISABLED ||
++&#9;&#9;    ehi-&gt;err_mask &amp; ~(ata_is_host_link(link) ?
++&#9;&#9;&#9;&#9;      AC_ERR_TIMEOUT : AC_ERR_OTHER))
++&#9;&#9;&#9;return false;
++&#9;}
++&#9;return true;
++}
++
++/* Never exhaust a fresh request&#x27;s retry budget on account of another read. */
++static bool pmp_end_read_retry(struct ata_queued_cmd *qc, bool repeat, bool limit)
++{
++&#9;if (!limit || !repeat || qc-&gt;scsicmd-&gt;retries &lt;= 0 ||
++&#9;    qc-&gt;scsicmd-&gt;allowed &lt;= qc-&gt;scsicmd-&gt;retries)
++&#9;&#9;return false;
++
++&#9;qc-&gt;flags &amp;= ~ATA_QCFLAG_RETRY;
++&#9;return true;
++}
++
+ /**
+  *&#9;sata_pmp_error_handler - do standard error handling for PMP-enabled host
+  *&#9;@ap: host port to handle error for
+@@ -1124,11 +1245,35 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
+ void sata_pmp_error_handler(struct ata_port *ap)
+ {
+ &#9;bool attached = sata_pmp_attached(ap);
++&#9;struct ata_queued_cmd *qc = NULL;
++&#9;bool repeat = false;
++&#9;unsigned long flags;
++&#9;u64 stamp = 0;
+ &#9;int rc;
+&#32;
++&#9;if (attached) {
++&#9;&#9;spin_lock_irqsave(ap-&gt;lock, flags);
++&#9;&#9;qc = pmp_single_read(ap);
++&#9;&#9;if (qc) {
++&#9;&#9;&#9;stamp = ktime_get_boottime_ns();
++&#9;&#9;&#9;repeat = pmp_repeat_read(qc-&gt;dev, stamp);
++&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, repeat ? &quot;repeat_read&quot; :
++&#9;&#9;&#9;&#9;&#9; &quot;single_read&quot;, qc-&gt;tag, 0);
++&#9;&#9;}
++&#9;&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
++&#9;}
++
+ &#9;ata_eh_autopsy(ap);
+ &#9;ata_eh_report(ap);
+ &#9;rc = sata_pmp_eh_recover(ap);
++&#9;if (qc) {
++&#9;&#9;spin_lock_irqsave(ap-&gt;lock, flags);
++&#9;&#9;if (rc || !pmp_read_recovered(qc, stamp))
++&#9;&#9;&#9;qc-&gt;dev-&gt;pmp_read_timeout_ns = 0;
++&#9;&#9;else if (pmp_end_read_retry(qc, repeat, pmp_limit_read_retry))
++&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;end_retry&quot;, qc-&gt;tag, 0);
++&#9;&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
++&#9;}
+ &#9;if (attached)
+ &#9;&#9;trace_ata_pmp_eh(&amp;ap-&gt;link, &quot;recover_done&quot;, -1, rc);
+ &#9;ata_eh_finish(ap);
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index 542362c..a3fe8e4 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -253,6 +253,7 @@ enum {
+ &#9;ATA_QCFLAG_FAILED&#9;= (1 &lt;&lt; 16), /* cmd failed and is owned by EH */
+ &#9;ATA_QCFLAG_SENSE_VALID&#9;= (1 &lt;&lt; 17), /* sense data valid */
+ &#9;ATA_QCFLAG_EH_SCHEDULED = (1 &lt;&lt; 18), /* EH scheduled (obsolete) */
++&#9;ATA_QCFLAG_PMP_TIMEOUT&#9;= (1 &lt;&lt; 19), /* sole original SCSI timeout */
+&#32;
+ &#9;/* host set flags */
+ &#9;ATA_HOST_SIMPLEX&#9;= (1 &lt;&lt; 0),&#9;/* Host is simplex, one DMA channel per host only */
+@@ -735,6 +736,9 @@ struct ata_device {
+ &#9;u32&#9;&#9;&#9;zac_zones_max_open;
+&#32;
+ &#9;/* error history */
++#ifdef CONFIG_SATA_PMP
++&#9;u64&#9;&#9;&#9;pmp_read_timeout_ns;
++#endif
+ &#9;int&#9;&#9;&#9;spdn_cnt;
+ &#9;/* ering is CLEAR_END, read comment above CLEAR_END */
+ &#9;struct ata_ering&#9;ering;
+</code></pre></details><details id="diff0003"><summary>0003-ahci-fence.patch</summary><a href="#" download="0003-ahci-fence.patch">下载此补丁</a><pre><code>From 4a8905040f764bfe2b96b42cf7cdeb2190c52a9e Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
+Date: Fri, 1 Jan 2027 11:11:54 +0800
+Subject: [PATCH 3/5] ata: ahci: require a platform fence before PMP read
+ recovery
+
+Provide hardware veto checks before and after a platform operation. No platform is allowlisted: neither CLO nor empty command slots can establish the absence of late completions.
+---
+ drivers/ata/ahci.h     |  9 +++++++
+ drivers/ata/libahci.c  | 60 ++++++++++++++++++++++++++++++++++++++++++
+ include/linux/libata.h |  4 +++
+ 3 files changed, 73 insertions(+)
+
+diff --git a/drivers/ata/ahci.h b/drivers/ata/ahci.h
+index b8db2b0..47376dd 100644
+--- a/drivers/ata/ahci.h
++++ b/drivers/ata/ahci.h
+@@ -369,6 +369,15 @@ struct ahci_host_priv {
+ &#9; */
+ &#9;int&#9;&#9;&#9;(*stop_engine)(struct ata_port *ap);
+&#32;
++&#9;/*
++&#9; * Optional platform operation. Check the exact HBA/PMP/firmware
++&#9; * combination. On success no old DMA or FIS can reach any slot;
++&#9; * restore FBS and the running engine with interrupts still masked.
++&#9; * Keep EH&#x27;s QC and mapping intact. Failure must permit full reset.
++&#9; * Generic AHCI has no such guarantee and leaves this NULL.
++&#9; */
++&#9;int&#9;&#9;&#9;(*pmp_fence_read)(struct ata_queued_cmd *qc);
++
+ &#9;irqreturn_t &#9;&#9;(*irq_handler)(int irq, void *dev_instance);
+&#32;
+ &#9;/* only required for per-port MSI(-X) support */
+diff --git a/drivers/ata/libahci.c b/drivers/ata/libahci.c
+index db7c29a..0bbfd89 100644
+--- a/drivers/ata/libahci.c
++++ b/drivers/ata/libahci.c
+@@ -61,6 +61,8 @@ static enum ata_completion_errors ahci_qc_prep(struct ata_queued_cmd *qc);
+ static int ahci_pmp_qc_defer(struct ata_queued_cmd *qc);
+ static void ahci_freeze(struct ata_port *ap);
+ static void ahci_thaw(struct ata_port *ap);
++static int ahci_pmp_quiesce(struct ata_queued_cmd *qc);
++static bool ahci_pmp_ready(struct ata_port *ap);
+ static void ahci_set_aggressive_devslp(struct ata_port *ap, bool sleep);
+ static void ahci_enable_fbs(struct ata_port *ap);
+ static void ahci_disable_fbs(struct ata_port *ap);
+@@ -144,6 +146,8 @@ struct ata_port_operations ahci_ops = {
+ &#9;.hardreset&#9;&#9;= ahci_hardreset,
+ &#9;.postreset&#9;&#9;= ahci_postreset,
+ &#9;.pmp_softreset&#9;&#9;= ahci_softreset,
++&#9;.pmp_quiesce&#9;&#9;= ahci_pmp_quiesce,
++&#9;.pmp_ready&#9;&#9;= ahci_pmp_ready,
+ &#9;.error_handler&#9;&#9;= ahci_error_handler,
+ &#9;.post_internal_cmd&#9;= ahci_post_internal_cmd,
+ &#9;.dev_config&#9;&#9;= ahci_dev_config,
+@@ -2083,6 +2087,62 @@ static void ahci_thaw(struct ata_port *ap)
+ &#9;writel(pp-&gt;intr_mask, port_mmio + PORT_IRQ_MASK);
+ }
+&#32;
++/* No register snapshot or CLO proves a timed-out I/O ended. */
++static bool ahci_pmp_state_ok(struct ata_port *ap)
++{
++&#9;struct ahci_host_priv *hpriv = ap-&gt;host-&gt;private_data;
++&#9;struct ahci_port_priv *pp = ap-&gt;private_data;
++&#9;void __iomem *port = ahci_port_base(ap);
++&#9;u32 fbs;
++
++&#9;if (!pp-&gt;fbs_enabled || !(hpriv-&gt;cap &amp; HOST_CAP_SNTF))
++&#9;&#9;return false;
++&#9;fbs = readl(port + PORT_FBS);
++&#9;return (fbs &amp; (PORT_FBS_EN | PORT_FBS_DEC | PORT_FBS_SDE)) == PORT_FBS_EN &amp;&amp;
++&#9;       (readl(port + PORT_SCR_STAT) &amp; 0xf) == 3 &amp;&amp;
++&#9;       !readl(port + PORT_SCR_ERR) &amp;&amp; !readl(port + PORT_SCR_NTF) &amp;&amp;
++&#9;       !readl(port + PORT_IRQ_STAT);
++}
++
++static int ahci_pmp_quiesce(struct ata_queued_cmd *qc)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;struct ahci_host_priv *hpriv = ap-&gt;host-&gt;private_data;
++&#9;void __iomem *port = ahci_port_base(ap);
++&#9;unsigned long flags;
++&#9;u32 active;
++&#9;bool valid;
++
++&#9;if (!hpriv-&gt;pmp_fence_read)
++&#9;&#9;return -EOPNOTSUPP;
++
++&#9;spin_lock_irqsave(ap-&gt;lock, flags);
++&#9;active = readl(port + PORT_CMD_ISSUE) | readl(port + PORT_SCR_ACT);
++&#9;valid = qc-&gt;hw_tag &lt; AHCI_MAX_CMDS &amp;&amp; active == BIT(qc-&gt;hw_tag) &amp;&amp;
++&#9;&#9;(ap-&gt;pflags &amp; ATA_PFLAG_FROZEN) &amp;&amp; !(ap-&gt;pflags &amp; ATA_PFLAG_EH_PENDING) &amp;&amp;
++&#9;&#9;!readl(port + PORT_IRQ_MASK) &amp;&amp; ahci_pmp_state_ok(ap);
++&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
++&#9;if (!valid)
++&#9;&#9;return -EBUSY;
++&#9;return hpriv-&gt;pmp_fence_read(qc);
++}
++
++static bool ahci_pmp_ready(struct ata_port *ap)
++{
++&#9;struct ahci_port_priv *pp = ap-&gt;private_data;
++&#9;void __iomem *port = ahci_port_base(ap);
++&#9;u32 running = PORT_CMD_START | PORT_CMD_LIST_ON | PORT_CMD_FIS_RX |
++&#9;&#9;      PORT_CMD_FIS_ON | PORT_CMD_PMP;
++&#9;u32 mask = ap-&gt;pflags &amp; ATA_PFLAG_FROZEN ? 0 : pp-&gt;intr_mask;
++
++&#9;lockdep_assert_held(ap-&gt;lock);
++&#9;return ahci_pmp_state_ok(ap) &amp;&amp;
++&#9;       (readl(port + PORT_CMD) &amp; (running | PORT_CMD_CLO)) == running &amp;&amp;
++&#9;       readl(port + PORT_IRQ_MASK) == mask &amp;&amp;
++&#9;       !readl(port + PORT_CMD_ISSUE) &amp;&amp; !readl(port + PORT_SCR_ACT) &amp;&amp;
++&#9;       !(readl(port + PORT_TFDATA) &amp; (ATA_BUSY | ATA_DRQ | ATA_ERR | ATA_DF));
++}
++
+ void ahci_error_handler(struct ata_port *ap)
+ {
+ &#9;struct ahci_host_priv *hpriv = ap-&gt;host-&gt;private_data;
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index a3fe8e4..e78b62b 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -935,6 +935,10 @@ struct ata_port_operations {
+ &#9;ata_reset_fn_t&#9;&#9;pmp_softreset;
+ &#9;ata_reset_fn_t&#9;&#9;pmp_hardreset;
+ &#9;ata_postreset_fn_t&#9;pmp_postreset;
++&#9;/* Frozen EH, may sleep. Success fences all DMA and late completions. */
++&#9;int (*pmp_quiesce)(struct ata_queued_cmd *qc);
++&#9;/* Non-sleeping controller recheck under ap-&gt;lock. */
++&#9;bool (*pmp_ready)(struct ata_port *ap);
+ &#9;void (*error_handler)(struct ata_port *ap);
+ &#9;void (*lost_interrupt)(struct ata_port *ap);
+ &#9;void (*post_internal_cmd)(struct ata_queued_cmd *qc);
+</code></pre></details><details id="diff0004"><summary>0004-local-recovery.patch</summary><a href="#" download="0004-local-recovery.patch">下载此补丁</a><pre><code>From 174deb79b6c978fbd3915f70b6a7a3b8e9944269 Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
+Date: Fri, 1 Jan 2027 11:13:59 +0800
+Subject: [PATCH 4/5] ata: try one fenced PMP link recovery before escalating
+ to host reset
+
+Make local recovery opt-in and require a fully populated ATA topology. Qualify the controller before thaw, verify management commands, retain all independent errors, and leave fallback and QC completion to existing EH.
+---
+ drivers/ata/libata-eh.c  |  47 +++++++---
+ drivers/ata/libata-pmp.c | 190 ++++++++++++++++++++++++++++++++++++++-
+ drivers/ata/libata.h     |   1 +
+ include/linux/libata.h   |   1 +
+ 4 files changed, 228 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
+index bc696f5..6895cfc 100644
+--- a/drivers/ata/libata-eh.c
++++ b/drivers/ata/libata-eh.c
+@@ -1137,6 +1137,14 @@ void ata_eh_freeze_port(struct ata_port *ap)
+ }
+ EXPORT_SYMBOL_GPL(ata_eh_freeze_port);
+&#32;
++void ata_eh_thaw_port_locked(struct ata_port *ap)
++{
++&#9;lockdep_assert_held(ap-&gt;lock);
++&#9;ap-&gt;pflags &amp;= ~ATA_PFLAG_FROZEN;
++&#9;if (ap-&gt;ops-&gt;thaw)
++&#9;&#9;ap-&gt;ops-&gt;thaw(ap);
++}
++
+ /**
+  *&#9;ata_eh_thaw_port - EH helper to thaw port
+  *&#9;@ap: ATA port to thaw
+@@ -1155,11 +1163,7 @@ void ata_eh_thaw_port(struct ata_port *ap)
+&#32;
+ &#9;spin_lock_irqsave(ap-&gt;lock, flags);
+&#32;
+-&#9;ap-&gt;pflags &amp;= ~ATA_PFLAG_FROZEN;
+-
+-&#9;if (ap-&gt;ops-&gt;thaw)
+-&#9;&#9;ap-&gt;ops-&gt;thaw(ap);
+-
++&#9;ata_eh_thaw_port_locked(ap);
+ &#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
+&#32;
+ &#9;DPRINTK(&quot;ata%u port thawed\n&quot;, ap-&gt;print_id);
+@@ -1307,7 +1311,9 @@ void ata_eh_about_to_do(struct ata_link *link, struct ata_device *dev,
+&#32;
+ &#9;spin_lock_irqsave(ap-&gt;lock, flags);
+&#32;
+-&#9;ata_eh_clear_action(link, dev, ehi, action);
++&#9;/* A request arriving during a local attempt belongs to subsequent EH. */
++&#9;if (!ap-&gt;link.eh_context.pmp_local)
++&#9;&#9;ata_eh_clear_action(link, dev, ehi, action);
+&#32;
+ &#9;/* About to take EH action, set RECOVERED.  Ignore actions on
+ &#9; * slave links as master will do them again.
+@@ -2046,8 +2052,10 @@ static void ata_eh_link_autopsy(struct ata_link *link)
+ &#9;&#9;ehc-&gt;i.action &amp;= ~ATA_EH_PERDEV_MASK;
+ &#9;}
+&#32;
+-&#9;/* propagate timeout to host link */
+-&#9;if ((all_err_mask &amp; AC_ERR_TIMEOUT) &amp;&amp; !ata_is_host_link(link))
++&#9;/* Only the fenced, single read may keep its timeout local. */
++&#9;if ((all_err_mask &amp; AC_ERR_TIMEOUT) &amp;&amp; !ata_is_host_link(link) &amp;&amp;
++&#9;    (ap-&gt;link.eh_context.pmp_local != link ||
++&#9;     all_err_mask != AC_ERR_TIMEOUT || nr_failed != 1))
+ &#9;&#9;ap-&gt;link.eh_context.i.err_mask |= AC_ERR_TIMEOUT;
+&#32;
+ &#9;/* record error and consider speeding down */
+@@ -2498,7 +2506,7 @@ int ata_eh_reset(struct ata_link *link, int classify,
+ &#9; */
+ &#9;while (ata_eh_reset_timeouts[max_tries] != ULONG_MAX)
+ &#9;&#9;max_tries++;
+-&#9;if (link-&gt;flags &amp; ATA_LFLAG_RST_ONCE)
++&#9;if (link-&gt;flags &amp; ATA_LFLAG_RST_ONCE || ap-&gt;link.eh_context.pmp_local == link)
+ &#9;&#9;max_tries = 1;
+ &#9;if (link-&gt;flags &amp; ATA_LFLAG_NO_HRST)
+ &#9;&#9;hardreset = NULL;
+@@ -2735,12 +2743,19 @@ int ata_eh_reset(struct ata_link *link, int classify,
+&#32;
+ &#9;/* clear cached SError */
+ &#9;spin_lock_irqsave(link-&gt;ap-&gt;lock, flags);
++&#9;if (ap-&gt;link.eh_context.pmp_local &amp;&amp;
++&#9;    (link-&gt;eh_info.serror ||
++&#9;     ap-&gt;pflags &amp; (ATA_PFLAG_FROZEN | ATA_PFLAG_EH_PENDING))) {
++&#9;&#9;spin_unlock_irqrestore(link-&gt;ap-&gt;lock, flags);
++&#9;&#9;rc = -EIO;
++&#9;&#9;goto out;
++&#9;}
+ &#9;link-&gt;eh_info.serror = 0;
+ &#9;if (slave)
+ &#9;&#9;slave-&gt;eh_info.serror = 0;
+ &#9;spin_unlock_irqrestore(link-&gt;ap-&gt;lock, flags);
+&#32;
+-&#9;if (ap-&gt;pflags &amp; ATA_PFLAG_FROZEN)
++&#9;if (!ap-&gt;link.eh_context.pmp_local &amp;&amp; ap-&gt;pflags &amp; ATA_PFLAG_FROZEN)
+ &#9;&#9;ata_eh_thaw_port(ap);
+&#32;
+ &#9;/*
+@@ -3570,6 +3585,7 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ &#9;&#9;   ata_postreset_fn_t postreset,
+ &#9;&#9;   struct ata_link **r_failed_link)
+ {
++&#9;struct ata_link *local = ap-&gt;link.eh_context.pmp_local;
+ &#9;struct ata_link *link;
+ &#9;struct ata_device *dev;
+ &#9;int rc, nr_fails;
+@@ -3637,8 +3653,16 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ &#9;&#9;if (!(ehc-&gt;i.action &amp; ATA_EH_RESET))
+ &#9;&#9;&#9;continue;
+&#32;
++&#9;&#9;if (local &amp;&amp; (link != local || READ_ONCE(ap-&gt;pflags) &amp;
++&#9;&#9;&#9;      (ATA_PFLAG_FROZEN | ATA_PFLAG_EH_PENDING))) {
++&#9;&#9;&#9;rc = -EAGAIN;
++&#9;&#9;&#9;goto out;
++&#9;&#9;}
+ &#9;&#9;rc = ata_eh_reset(link, ata_link_nr_vacant(link),
+ &#9;&#9;&#9;&#9;  prereset, softreset, hardreset, postreset);
++&#9;&#9;if (local &amp;&amp; !rc &amp;&amp; (!(ehc-&gt;i.flags &amp; ATA_EHI_DID_RESET) ||
++&#9;&#9;&#9;&#9;    ehc-&gt;classes[0] != ATA_DEV_ATA))
++&#9;&#9;&#9;rc = -EIO;
+ &#9;&#9;if (rc) {
+ &#9;&#9;&#9;ata_link_err(link, &quot;reset failed, giving up\n&quot;);
+ &#9;&#9;&#9;goto out;
+@@ -3763,6 +3787,9 @@ int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ &#9;&#9;continue;
+&#32;
+ &#9;rest_fail:
++&#9;&#9;/* Leave normal retry and detach budgets to full PMP EH. */
++&#9;&#9;if (local)
++&#9;&#9;&#9;goto out;
+ &#9;&#9;nr_fails++;
+ &#9;&#9;if (dev)
+ &#9;&#9;&#9;ata_eh_handle_dev_fail(dev, rc);
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index 7c4ce28..d3ef227 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -23,6 +23,11 @@ module_param(pmp_limit_read_retry, bool, 0444);
+ MODULE_PARM_DESC(pmp_limit_read_retry,
+ &#9;&#9; &quot;End an already retried PMP read on a repeat timeout (default off)&quot;);
+&#32;
++static bool pmp_local_read;
++module_param(pmp_local_read, bool, 0444);
++MODULE_PARM_DESC(pmp_local_read,
++&#9;&#9; &quot;Try one local PMP reset with a verified controller fence (default off)&quot;);
++
+ const struct ata_port_operations sata_pmp_port_ops = {
+ &#9;.inherits&#9;&#9;= &amp;sata_port_ops,
+ &#9;.pmp_prereset&#9;&#9;= ata_std_prereset,
+@@ -1232,6 +1237,166 @@ static bool pmp_end_read_retry(struct ata_queued_cmd *qc, bool repeat, bool limi
+ &#9;return true;
+ }
+&#32;
++/* First experiment: fully populated ATA-only PMP, no LPM or reset quirks. */
++static bool pmp_local_topology(struct ata_port *ap)
++{
++&#9;struct ata_device *pmp = ap-&gt;link.device;
++&#9;struct ata_link *link;
++
++&#9;if (!sata_pmp_attached(ap) || ap-&gt;slave_link ||
++&#9;    pmp-&gt;class != ATA_DEV_PMP || !(pmp-&gt;flags &amp; ATA_DFLAG_AN) ||
++&#9;    !(pmp-&gt;gscr[SATA_PMP_GSCR_FEAT_EN] &amp; SATA_PMP_FEAT_NOTIFY) ||
++&#9;    sata_pmp_gscr_ports(pmp-&gt;gscr) != ap-&gt;nr_pmp_links ||
++&#9;    ap-&gt;target_lpm_policy != ATA_LPM_MAX_POWER ||
++&#9;    ap-&gt;link.lpm_policy != ATA_LPM_MAX_POWER)
++&#9;&#9;return false;
++&#9;ata_for_each_link(link, ap, EDGE) {
++&#9;&#9;if (link-&gt;device-&gt;class != ATA_DEV_ATA || !link-&gt;device-&gt;sdev ||
++&#9;&#9;    link-&gt;lpm_policy != ATA_LPM_MAX_POWER ||
++&#9;&#9;    link-&gt;device-&gt;flags &amp; ATA_DFLAG_SLEEPING ||
++&#9;&#9;    link-&gt;flags &amp; (ATA_LFLAG_DISABLED | ATA_LFLAG_NO_HRST |
++&#9;&#9;&#9;&#9;   ATA_LFLAG_NO_SRST | ATA_LFLAG_ASSUME_CLASS))
++&#9;&#9;&#9;return false;
++&#9;}
++&#9;return true;
++}
++
++static bool pmp_local_ready(struct ata_queued_cmd *qc)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;unsigned long flags;
++&#9;bool ok;
++
++&#9;spin_lock_irqsave(ap-&gt;lock, flags);
++&#9;ok = !(ap-&gt;pflags &amp; ATA_PFLAG_FROZEN) &amp;&amp; !pmp_new_event(ap) &amp;&amp;
++&#9;     pmp_local_topology(ap) &amp;&amp; ap-&gt;qc_active == BIT_ULL(qc-&gt;tag) &amp;&amp;
++&#9;     qc-&gt;err_mask == AC_ERR_TIMEOUT &amp;&amp; qc-&gt;dev-&gt;sdev == qc-&gt;scsicmd-&gt;device &amp;&amp;
++&#9;     ap-&gt;ops-&gt;pmp_ready(ap);
++&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
++&#9;return ok;
++}
++
++/* Do not refresh the cached GSCRs from an unverified PMP. */
++static int pmp_check_paths(struct ata_queued_cmd *qc)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;struct ata_device *pmp = ap-&gt;link.device;
++&#9;struct ata_link *link;
++&#9;u32 gscr[SATA_PMP_GSCR_DWORDS], val;
++
++&#9;if (!pmp_local_ready(qc) || sata_pmp_read_gscr(pmp, gscr) ||
++&#9;    !sata_pmp_same_pmp(pmp, gscr) || gscr[SATA_PMP_GSCR_ERROR] ||
++&#9;    gscr[SATA_PMP_GSCR_REV] != pmp-&gt;gscr[SATA_PMP_GSCR_REV] ||
++&#9;    gscr[SATA_PMP_GSCR_FEAT_EN] != pmp-&gt;gscr[SATA_PMP_GSCR_FEAT_EN] ||
++&#9;    !(gscr[SATA_PMP_GSCR_ERROR_EN] &amp; SERR_PHYRDY_CHG))
++&#9;&#9;return -EIO;
++&#9;ata_for_each_link(link, ap, HOST_FIRST) {
++&#9;&#9;if (sata_scr_read(link, SCR_STATUS, &amp;val) || (val &amp; 0xf) != 3 ||
++&#9;&#9;    sata_scr_read(link, SCR_ERROR, &amp;val) || val)
++&#9;&#9;&#9;return -EIO;
++&#9;}
++&#9;if (sata_scr_read(&amp;ap-&gt;link, SCR_NOTIFICATION, &amp;val) || val)
++&#9;&#9;return -EIO;
++&#9;return pmp_local_ready(qc) ? 0 : -EAGAIN;
++}
++
++static void pmp_escalate(struct ata_queued_cmd *qc, int rc)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;struct ata_eh_context *host = &amp;ap-&gt;link.eh_context;
++
++&#9;host-&gt;pmp_local = NULL;
++&#9;host-&gt;i.err_mask |= AC_ERR_TIMEOUT;
++&#9;host-&gt;i.action |= ATA_EH_RESET;
++&#9;ata_eh_freeze_port(ap);
++&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;fallback&quot;, qc-&gt;tag, rc);
++}
++
++/* No PMP command or thaw until the controller independently fences old I/O. */
++static int pmp_prepare_local(struct ata_queued_cmd *qc)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;struct ata_port_operations *ops = ap-&gt;ops;
++&#9;unsigned long flags;
++&#9;int rc;
++
++&#9;if (!ops-&gt;pmp_quiesce || !ops-&gt;pmp_ready || !ops-&gt;pmp_hardreset ||
++&#9;    !ops-&gt;pmp_softreset || !ops-&gt;thaw || !ops-&gt;freeze)
++&#9;&#9;return -EOPNOTSUPP;
++
++&#9;spin_lock_irqsave(ap-&gt;lock, flags);
++&#9;rc = pmp_single_read(ap) == qc &amp;&amp; pmp_local_topology(ap) ? 0 : -EBUSY;
++&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
++&#9;if (rc)
++&#9;&#9;return rc;
++
++&#9;rc = ops-&gt;pmp_quiesce(qc);
++&#9;if (rc) {
++&#9;&#9;if (rc != -EOPNOTSUPP)
++&#9;&#9;&#9;pmp_escalate(qc, rc);
++&#9;&#9;return rc;
++&#9;}
++
++&#9;spin_lock_irqsave(ap-&gt;lock, flags);
++&#9;if (pmp_single_read(ap) != qc || !pmp_local_topology(ap) || !ops-&gt;pmp_ready(ap))
++&#9;&#9;rc = -EAGAIN;
++&#9;else
++&#9;&#9;ata_eh_thaw_port_locked(ap);
++&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
++&#9;if (!rc)
++&#9;&#9;rc = pmp_check_paths(qc);
++&#9;if (rc) {
++&#9;&#9;pmp_escalate(qc, rc);
++&#9;&#9;return rc;
++&#9;}
++&#9;ap-&gt;link.eh_context.pmp_local = qc-&gt;dev-&gt;link;
++&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;local_begin&quot;, qc-&gt;tag, 0);
++&#9;return 0;
++}
++
++static bool pmp_local_actions(struct ata_port *ap)
++{
++&#9;struct ata_link *target = ap-&gt;link.eh_context.pmp_local;
++&#9;struct ata_link *link;
++
++&#9;ata_for_each_link(link, ap, HOST_FIRST) {
++&#9;&#9;struct ata_eh_info *ehi = &amp;link-&gt;eh_context.i;
++
++&#9;&#9;if (ehi-&gt;serror || ehi-&gt;err_mask || ehi-&gt;probe_mask ||
++&#9;&#9;    ehi-&gt;flags &amp; ~ATA_EHI_QUIET || ehi-&gt;dev_action[0] ||
++&#9;&#9;    ehi-&gt;dev_action[1] || ehi-&gt;action != (link == target ? ATA_EH_RESET : 0) ||
++&#9;&#9;    ehi-&gt;dev != (link == target ? target-&gt;device : NULL))
++&#9;&#9;&#9;return false;
++&#9;}
++&#9;return target != NULL;
++}
++
++/* Run the normal reset, revalidation and mode programming exactly once. */
++static int pmp_recover_local(struct ata_queued_cmd *qc)
++{
++&#9;struct ata_port *ap = qc-&gt;ap;
++&#9;struct ata_port_operations *ops = ap-&gt;ops;
++&#9;u32 feat = ap-&gt;link.device-&gt;gscr[SATA_PMP_GSCR_FEAT_EN];
++&#9;int rc;
++
++&#9;if (!pmp_local_actions(ap) || !pmp_local_ready(qc))
++&#9;&#9;return -EAGAIN;
++&#9;if (sata_pmp_write(&amp;ap-&gt;link, SATA_PMP_GSCR_FEAT_EN,
++&#9;&#9;&#9;   feat &amp; ~SATA_PMP_FEAT_NOTIFY))
++&#9;&#9;return -EIO;
++&#9;if (!pmp_local_ready(qc))
++&#9;&#9;return -EAGAIN;
++&#9;rc = ata_eh_recover(ap, ops-&gt;pmp_prereset, ops-&gt;pmp_softreset,
++&#9;&#9;&#9;    ops-&gt;pmp_hardreset, ops-&gt;pmp_postreset, NULL);
++&#9;if (rc)
++&#9;&#9;return rc;
++&#9;/* On any failure, full PMP EH resets and reconfigures notifications. */
++&#9;if (!pmp_local_ready(qc) ||
++&#9;    sata_pmp_write(&amp;ap-&gt;link, SATA_PMP_GSCR_FEAT_EN, feat))
++&#9;&#9;return -EIO;
++&#9;return pmp_check_paths(qc);
++}
++
+ /**
+  *&#9;sata_pmp_error_handler - do standard error handling for PMP-enabled host
+  *&#9;@ap: host port to handle error for
+@@ -1247,6 +1412,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
+ &#9;bool attached = sata_pmp_attached(ap);
+ &#9;struct ata_queued_cmd *qc = NULL;
+ &#9;bool repeat = false;
++&#9;bool local = false;
+ &#9;unsigned long flags;
+ &#9;u64 stamp = 0;
+ &#9;int rc;
+@@ -1263,9 +1429,31 @@ void sata_pmp_error_handler(struct ata_port *ap)
+ &#9;&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
+ &#9;}
+&#32;
++&#9;if (qc &amp;&amp; pmp_local_read) {
++&#9;&#9;rc = pmp_prepare_local(qc);
++&#9;&#9;if (rc) {
++&#9;&#9;&#9;repeat = false;
++&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;local_denied&quot;, qc-&gt;tag, rc);
++&#9;&#9;} else {
++&#9;&#9;&#9;local = true;
++&#9;&#9;}
++&#9;}
++
+ &#9;ata_eh_autopsy(ap);
+ &#9;ata_eh_report(ap);
+-&#9;rc = sata_pmp_eh_recover(ap);
++&#9;if (local) {
++&#9;&#9;rc = pmp_recover_local(qc);
++&#9;&#9;if (rc) {
++&#9;&#9;&#9;pmp_escalate(qc, rc);
++&#9;&#9;&#9;local = false;
++&#9;&#9;&#9;repeat = false;
++&#9;&#9;} else {
++&#9;&#9;&#9;ap-&gt;link.eh_context.pmp_local = NULL;
++&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;local_done&quot;, qc-&gt;tag, 0);
++&#9;&#9;}
++&#9;}
++&#9;if (!local)
++&#9;&#9;rc = sata_pmp_eh_recover(ap);
+ &#9;if (qc) {
+ &#9;&#9;spin_lock_irqsave(ap-&gt;lock, flags);
+ &#9;&#9;if (rc || !pmp_read_recovered(qc, stamp))
+diff --git a/drivers/ata/libata.h b/drivers/ata/libata.h
+index d71fffe..95007d4 100644
+--- a/drivers/ata/libata.h
++++ b/drivers/ata/libata.h
+@@ -178,6 +178,7 @@ extern int ata_eh_recover(struct ata_port *ap, ata_prereset_fn_t prereset,
+ &#9;&#9;&#9;  ata_postreset_fn_t postreset,
+ &#9;&#9;&#9;  struct ata_link **r_failed_disk);
+ extern void ata_eh_finish(struct ata_port *ap);
++void ata_eh_thaw_port_locked(struct ata_port *ap);
+ extern int ata_ering_map(struct ata_ering *ering,
+ &#9;&#9;&#9; int (*map_fn)(struct ata_ering_entry *, void *),
+ &#9;&#9;  &#9; void *arg);
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index e78b62b..31dd838 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -766,6 +766,7 @@ struct ata_eh_info {
+&#32;
+ struct ata_eh_context {
+ &#9;struct ata_eh_info&#9;i;
++&#9;struct ata_link&#9;&#9;*pmp_local;&#9;/* host EH only, one attempt */
+ &#9;int&#9;&#9;&#9;tries[ATA_MAX_DEVICES];
+ &#9;int&#9;&#9;&#9;cmd_timeout_idx[ATA_MAX_DEVICES]
+ &#9;&#9;&#9;&#9;&#9;       [ATA_EH_CMD_TIMEOUT_TABLE_SIZE];
+</code></pre></details><details id="diff0005"><summary>0005-kunit.patch</summary><a href="#" download="0005-kunit.patch">下载此补丁</a><pre><code>From ed14e578c130ae84da4817d348c6d34e433402d5 Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
+Date: Fri, 1 Jan 2027 11:18:24 +0800
+Subject: [PATCH 5/5] ata: exercise PMP timeout decisions with a two-disk KUnit
+ fixture
+
+Mock the controller, PMP registers and disk identity. Run real libata internal commands, autopsy and link recovery. Test conservative rejection, bounded fallback and single QC completion. No physical PMP is accessed.
+---
+ drivers/ata/Kconfig           |  11 +
+ drivers/ata/libata-pmp-test.c | 495 ++++++++++++++++++++++++++++++++++
+ drivers/ata/libata-pmp.c      |   4 +
+ 3 files changed, 510 insertions(+)
+ create mode 100644 drivers/ata/libata-pmp-test.c
+
+diff --git a/drivers/ata/Kconfig b/drivers/ata/Kconfig
+index 00fcbe2..af5d8fe 100644
+--- a/drivers/ata/Kconfig
++++ b/drivers/ata/Kconfig
+@@ -102,6 +102,17 @@ config SATA_PMP
+ &#9;  This option adds support for SATA Port Multipliers
+ &#9;  (the SATA version of an ethernet hub, or SAS expander).
+&#32;
++config SATA_PMP_KUNIT_TEST
++&#9;bool &quot;KUnit tests for PMP read timeout recovery&quot;
++&#9;depends on SATA_PMP &amp;&amp; ATA=y &amp;&amp; KUNIT=y
++&#9;help
++&#9;  Run PMP error handling against a synthetic two-disk port.
++&#9;  Check recovery scope, stale requests, controller rechecks,
++&#9;  notification state and fallback after injected failures.
++&#9;  No real command is sent. Use only in a test kernel.
++
++&#9;  If unsure, say N.
++
+ if HAS_DMA
+&#32;
+ comment &quot;Controllers with non-SFF native interface&quot;
+diff --git a/drivers/ata/libata-pmp-test.c b/drivers/ata/libata-pmp-test.c
+new file mode 100644
+index 0000000..e8240a8
+--- /dev/null
++++ b/drivers/ata/libata-pmp-test.c
+@@ -0,0 +1,495 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Included by libata-pmp.c so tests exercise the private EH helpers. */
++#include &lt;kunit/test.h&gt;
++#include &lt;scsi/scsi_device.h&gt;
++
++struct pmp_fixture {
++&#9;struct ata_port ap;
++&#9;struct ata_port_operations ops;
++&#9;struct ata_link links[2];
++&#9;struct scsi_device disks[2];
++&#9;struct scsi_cmnd cmd;
++&#9;struct request rq;
++&#9;u8 cdb[10];
++&#9;int thaws, issued, resets, ids, modes, soft, completed;
++&#9;unsigned int reset_mask;
++&#9;u32 notifications;
++&#9;bool pending, bad_id, fail_reset, changed_disk, fail_ready, followup;
++};
++
++static int mock_fence(struct ata_queued_cmd *qc)
++{
++&#9;struct pmp_fixture *f = qc-&gt;ap-&gt;private_data;
++
++&#9;if (f-&gt;pending)
++&#9;&#9;qc-&gt;ap-&gt;pflags |= ATA_PFLAG_EH_PENDING;
++&#9;return 0;
++}
++
++static bool mock_ready(struct ata_port *ap)
++{
++&#9;struct pmp_fixture *f = ap-&gt;private_data;
++
++&#9;return !f-&gt;fail_ready;
++}
++
++static void mock_freeze(struct ata_port *ap)
++{
++}
++
++static void mock_thaw(struct ata_port *ap)
++{
++&#9;struct pmp_fixture *f = ap-&gt;private_data;
++
++&#9;f-&gt;thaws++;
++}
++
++static int mock_scr(struct ata_link *link, unsigned int reg, u32 *val)
++{
++&#9;*val = reg == SCR_STATUS ? 3 : 0;
++&#9;return 0;
++}
++
++static int mock_scr_write(struct ata_link *link, unsigned int reg, u32 val)
++{
++&#9;return reg == SCR_NOTIFICATION ? 0 : -EINVAL;
++}
++
++static enum ata_completion_errors mock_prep(struct ata_queued_cmd *qc)
++{
++&#9;return 0;
++}
++
++static bool mock_result(struct ata_queued_cmd *qc)
++{
++&#9;struct pmp_fixture *f = qc-&gt;ap-&gt;private_data;
++&#9;struct ata_taskfile *tf = &amp;qc-&gt;tf;
++&#9;u32 val = 0;
++
++&#9;if (tf-&gt;device == SATA_PMP_CTRL_PORT) {
++&#9;&#9;if (tf-&gt;command == ATA_CMD_PMP_WRITE &amp;&amp;
++&#9;&#9;    tf-&gt;feature == SATA_PMP_GSCR_FEAT_EN)
++&#9;&#9;&#9;f-&gt;notifications = tf-&gt;nsect;
++&#9;&#9;val = qc-&gt;dev-&gt;gscr[tf-&gt;feature];
++&#9;&#9;if (tf-&gt;feature == SATA_PMP_GSCR_FEAT_EN)
++&#9;&#9;&#9;val = f-&gt;notifications;
++&#9;&#9;if (f-&gt;bad_id &amp;&amp; tf-&gt;feature == SATA_PMP_GSCR_PROD_ID)
++&#9;&#9;&#9;val ^= 1;
++&#9;} else if (tf-&gt;feature == SCR_STATUS) {
++&#9;&#9;val = 3;
++&#9;}
++&#9;qc-&gt;result_tf.nsect = val;
++&#9;qc-&gt;result_tf.lbal = val &gt;&gt; 8;
++&#9;qc-&gt;result_tf.lbam = val &gt;&gt; 16;
++&#9;qc-&gt;result_tf.lbah = val &gt;&gt; 24;
++&#9;return true;
++}
++
++static unsigned int mock_issue(struct ata_queued_cmd *qc)
++{
++&#9;struct pmp_fixture *f = qc-&gt;ap-&gt;private_data;
++
++&#9;f-&gt;issued++;
++&#9;if (!ata_tag_internal(qc-&gt;tag) ||
++&#9;    (qc-&gt;tf.command != ATA_CMD_PMP_READ &amp;&amp; qc-&gt;tf.command != ATA_CMD_PMP_WRITE))
++&#9;&#9;return AC_ERR_SYSTEM;
++&#9;ata_qc_complete(qc);
++&#9;return 0;
++}
++
++static int mock_softreset(struct ata_link *link, unsigned int *classes, unsigned long deadline)
++{
++&#9;struct pmp_fixture *f = link-&gt;ap-&gt;private_data;
++
++&#9;f-&gt;soft++;
++&#9;f-&gt;reset_mask |= BIT(link-&gt;pmp);
++&#9;classes[0] = ata_is_host_link(link) ? ATA_DEV_PMP : ATA_DEV_ATA;
++&#9;return 0;
++}
++
++static int mock_reset(struct ata_link *link, unsigned int *classes, unsigned long deadline)
++{
++&#9;struct pmp_fixture *f = link-&gt;ap-&gt;private_data;
++
++&#9;f-&gt;resets++;
++&#9;f-&gt;reset_mask |= BIT(link-&gt;pmp);
++&#9;if (f-&gt;followup)
++&#9;&#9;return -EAGAIN;
++&#9;classes[0] = ata_is_host_link(link) ? ATA_DEV_PMP : ATA_DEV_ATA;
++&#9;return f-&gt;fail_reset ? -EIO : 0;
++}
++
++static unsigned int mock_read_id(struct ata_device *dev, struct ata_taskfile *tf, u16 *id)
++{
++&#9;struct pmp_fixture *f = dev-&gt;link-&gt;ap-&gt;private_data;
++
++&#9;f-&gt;ids++;
++&#9;memcpy(id, dev-&gt;id, sizeof(dev-&gt;id));
++&#9;if (f-&gt;changed_disk)
++&#9;&#9;id[ATA_ID_SERNO] ^= 0x100;
++&#9;swap_buf_le16(id, ATA_ID_WORDS);
++&#9;return 0;
++}
++
++static int mock_mode(struct ata_link *link, struct ata_device **failed)
++{
++&#9;struct pmp_fixture *f = link-&gt;ap-&gt;private_data;
++
++&#9;f-&gt;modes++;
++&#9;return 0;
++}
++
++static void mock_rescan(struct work_struct *work)
++{
++}
++
++static void mock_complete(struct ata_queued_cmd *qc)
++{
++&#9;struct pmp_fixture *f = qc-&gt;ap-&gt;private_data;
++
++&#9;f-&gt;completed++;
++&#9;ata_qc_free(qc);
++}
++
++static int pmp_fixture_init(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = kunit_kzalloc(test, sizeof(*f), GFP_KERNEL);
++&#9;struct ata_port *ap;
++&#9;struct ata_queued_cmd *qc;
++&#9;struct ata_device *pmp;
++&#9;int i;
++
++&#9;if (!f)
++&#9;&#9;return -ENOMEM;
++&#9;test-&gt;priv = f;
++&#9;ap = &amp;f-&gt;ap;
++&#9;ap-&gt;host = kunit_kzalloc(test, sizeof(*ap-&gt;host), GFP_KERNEL);
++&#9;if (!ap-&gt;host)
++&#9;&#9;return -ENOMEM;
++&#9;spin_lock_init(&amp;ap-&gt;host-&gt;lock);
++&#9;mutex_init(&amp;ap-&gt;host-&gt;eh_mutex);
++&#9;ap-&gt;lock = &amp;ap-&gt;host-&gt;lock;
++&#9;ap-&gt;private_data = f;
++&#9;ap-&gt;ops = &amp;f-&gt;ops;
++&#9;f-&gt;ops.error_handler = sata_pmp_error_handler;
++&#9;f-&gt;ops.pmp_quiesce = mock_fence;
++&#9;f-&gt;ops.pmp_ready = mock_ready;
++&#9;f-&gt;ops.freeze = mock_freeze;
++&#9;f-&gt;ops.thaw = mock_thaw;
++&#9;f-&gt;ops.scr_read = mock_scr;
++&#9;f-&gt;ops.scr_write = mock_scr_write;
++&#9;f-&gt;ops.hardreset = mock_reset;
++&#9;f-&gt;ops.softreset = mock_softreset;
++&#9;f-&gt;ops.qc_prep = mock_prep;
++&#9;f-&gt;ops.qc_issue = mock_issue;
++&#9;f-&gt;ops.qc_fill_rtf = mock_result;
++&#9;f-&gt;ops.pmp_hardreset = mock_reset;
++&#9;f-&gt;ops.pmp_softreset = mock_softreset;
++&#9;f-&gt;ops.read_id = mock_read_id;
++&#9;f-&gt;ops.set_mode = mock_mode;
++&#9;ata_sff_port_init(ap);
++&#9;INIT_LIST_HEAD(&amp;ap-&gt;eh_done_q);
++&#9;init_completion(&amp;ap-&gt;park_req_pending);
++&#9;INIT_WORK(&amp;ap-&gt;scsi_rescan_task, mock_rescan);
++&#9;ap-&gt;flags = ATA_FLAG_SATA | ATA_FLAG_PMP | ATA_FLAG_AN;
++&#9;ap-&gt;pflags = ATA_PFLAG_FROZEN | ATA_PFLAG_EH_IN_PROGRESS;
++&#9;ap-&gt;eh_tries = ATA_EH_MAX_TRIES;
++&#9;ap-&gt;target_lpm_policy = ATA_LPM_MAX_POWER;
++&#9;ata_link_init(ap, &amp;ap-&gt;link, SATA_PMP_CTRL_PORT);
++&#9;ap-&gt;link.lpm_policy = ATA_LPM_MAX_POWER;
++&#9;ap-&gt;nr_pmp_links = ARRAY_SIZE(f-&gt;links);
++&#9;ap-&gt;pmp_link = f-&gt;links;
++&#9;pmp = ap-&gt;link.device;
++&#9;pmp-&gt;class = ATA_DEV_PMP;
++&#9;pmp-&gt;flags = ATA_DFLAG_AN;
++&#9;pmp-&gt;gscr[SATA_PMP_GSCR_PORT_INFO] = ap-&gt;nr_pmp_links;
++&#9;pmp-&gt;gscr[SATA_PMP_GSCR_ERROR_EN] = SERR_PHYRDY_CHG;
++&#9;pmp-&gt;gscr[SATA_PMP_GSCR_FEAT] = SATA_PMP_FEAT_NOTIFY;
++&#9;pmp-&gt;gscr[SATA_PMP_GSCR_FEAT_EN] = SATA_PMP_FEAT_NOTIFY;
++&#9;f-&gt;notifications = SATA_PMP_FEAT_NOTIFY;
++&#9;for (i = 0; i &lt; ap-&gt;nr_pmp_links; i++) {
++&#9;&#9;struct ata_device *dev = f-&gt;links[i].device;
++
++&#9;&#9;ata_link_init(ap, &amp;f-&gt;links[i], i);
++&#9;&#9;f-&gt;links[i].lpm_policy = ATA_LPM_MAX_POWER;
++&#9;&#9;dev-&gt;class = ATA_DEV_ATA;
++&#9;&#9;dev-&gt;sdev = &amp;f-&gt;disks[i];
++&#9;&#9;dev-&gt;id[ATA_ID_MAJOR_VER] = BIT(7);
++&#9;&#9;dev-&gt;id[ATA_ID_CAPABILITY] = BIT(9);
++&#9;&#9;dev-&gt;id[ATA_ID_LBA_CAPACITY] = 1024;
++&#9;&#9;dev-&gt;id[ATA_ID_SERNO] = 0x4130 + i;
++&#9;&#9;dev-&gt;n_sectors = 1024;
++&#9;}
++&#9;f-&gt;cdb[0] = READ_10;
++&#9;f-&gt;cmd.cmnd = f-&gt;cdb;
++&#9;f-&gt;cmd.request = &amp;f-&gt;rq;
++&#9;f-&gt;cmd.device = &amp;f-&gt;disks[1];
++&#9;f-&gt;cmd.allowed = 5;
++&#9;f-&gt;rq.cmd_flags = REQ_OP_READ;
++&#9;qc = &amp;ap-&gt;qcmd[7];
++&#9;qc-&gt;ap = ap;
++&#9;qc-&gt;dev = f-&gt;links[1].device;
++&#9;ata_qc_reinit(qc);
++&#9;qc-&gt;scsicmd = &amp;f-&gt;cmd;
++&#9;qc-&gt;complete_fn = mock_complete;
++&#9;qc-&gt;tag = qc-&gt;hw_tag = 7;
++&#9;qc-&gt;flags = ATA_QCFLAG_ACTIVE | ATA_QCFLAG_FAILED | ATA_QCFLAG_IO |
++&#9;&#9;    ATA_QCFLAG_PMP_TIMEOUT;
++&#9;qc-&gt;tf.command = ATA_CMD_READ_EXT;
++&#9;qc-&gt;tf.protocol = ATA_PROT_DMA;
++&#9;qc-&gt;err_mask = AC_ERR_TIMEOUT;
++&#9;qc-&gt;dma_dir = DMA_FROM_DEVICE;
++&#9;f-&gt;links[1].active_tag = qc-&gt;tag;
++&#9;ap-&gt;qc_active = BIT_ULL(qc-&gt;tag);
++&#9;ap-&gt;nr_active_links = 1;
++&#9;ata_eh_acquire(ap);
++&#9;return 0;
++}
++
++static void pmp_fixture_exit(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++
++&#9;flush_work(&amp;f-&gt;ap.scsi_rescan_task);
++&#9;ata_eh_release(&amp;f-&gt;ap);
++}
++
++static void pmp_source_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_port *ap = &amp;f-&gt;ap;
++&#9;struct ata_queued_cmd *qc = &amp;ap-&gt;qcmd[7];
++
++&#9;KUNIT_EXPECT_PTR_EQ(test, pmp_single_read(ap), qc);
++&#9;ap-&gt;qc_active |= BIT_ULL(1);
++&#9;KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++&#9;ap-&gt;qc_active = BIT_ULL(7);
++&#9;qc-&gt;tf.command = ATA_CMD_FLUSH_EXT;
++&#9;KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++&#9;qc-&gt;tf.command = ATA_CMD_READ_EXT;
++&#9;qc-&gt;tf.flags |= ATA_TFLAG_WRITE;
++&#9;KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++&#9;qc-&gt;tf.flags &amp;= ~ATA_TFLAG_WRITE;
++&#9;ap-&gt;link.eh_context.i.err_mask = AC_ERR_HOST_BUS;
++&#9;KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++&#9;ap-&gt;link.eh_context.i.err_mask = 0;
++&#9;qc-&gt;flags &amp;= ~ATA_QCFLAG_PMP_TIMEOUT;
++&#9;KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++}
++
++static void pmp_retry_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++
++&#9;KUNIT_EXPECT_FALSE(test, pmp_repeat_read(qc-&gt;dev, NSEC_PER_SEC));
++&#9;KUNIT_EXPECT_TRUE(test, pmp_repeat_read(qc-&gt;dev, 61ULL * NSEC_PER_SEC));
++&#9;KUNIT_EXPECT_FALSE(test, pmp_repeat_read(qc-&gt;dev, 122ULL * NSEC_PER_SEC));
++&#9;qc-&gt;flags |= ATA_QCFLAG_RETRY;
++&#9;KUNIT_EXPECT_FALSE(test, pmp_end_read_retry(qc, true, true));
++&#9;f-&gt;cmd.retries = 1;
++&#9;KUNIT_EXPECT_FALSE(test, pmp_end_read_retry(qc, true, false));
++&#9;KUNIT_EXPECT_FALSE(test, pmp_end_read_retry(qc, false, true));
++&#9;KUNIT_EXPECT_TRUE(test, pmp_end_read_retry(qc, true, true));
++&#9;KUNIT_EXPECT_FALSE(test, qc-&gt;flags &amp; ATA_QCFLAG_RETRY);
++&#9;KUNIT_EXPECT_EQ(test, qc-&gt;err_mask, (unsigned int)AC_ERR_TIMEOUT);
++&#9;ata_dev_init(qc-&gt;dev);
++&#9;KUNIT_EXPECT_FALSE(test, qc-&gt;dev-&gt;pmp_read_timeout_ns);
++}
++
++static void pmp_finish_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_port *ap = &amp;f-&gt;ap;
++&#9;struct ata_queued_cmd *qc = &amp;ap-&gt;qcmd[7];
++&#9;LIST_HEAD(queue);
++
++&#9;ap-&gt;pflags = 0;
++&#9;qc-&gt;flags = ATA_QCFLAG_IO | ATA_QCFLAG_ACTIVE;
++&#9;qc-&gt;err_mask = 0;
++&#9;f-&gt;cmd.retries = 1;
++&#9;list_add(&amp;f-&gt;cmd.eh_entry, &amp;queue);
++&#9;ata_scsi_cmd_error_handler(NULL, ap, &amp;queue);
++&#9;ap-&gt;pflags |= ATA_PFLAG_EH_IN_PROGRESS;
++&#9;KUNIT_ASSERT_PTR_EQ(test, pmp_single_read(ap), qc);
++&#9;KUNIT_EXPECT_TRUE(test, ap-&gt;pflags &amp; ATA_PFLAG_FROZEN);
++&#9;KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++&#9;ata_eh_autopsy(ap);
++&#9;KUNIT_ASSERT_EQ(test, pmp_recover_local(qc), 0);
++&#9;ap-&gt;link.eh_context.pmp_local = NULL;
++&#9;qc-&gt;dev-&gt;pmp_read_timeout_ns = 42;
++&#9;KUNIT_ASSERT_TRUE(test, pmp_read_recovered(qc, 42));
++&#9;KUNIT_ASSERT_TRUE(test, pmp_end_read_retry(qc, true, true));
++&#9;ata_eh_finish(ap);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;cmd.retries, f-&gt;cmd.allowed);
++&#9;KUNIT_EXPECT_TRUE(test, list_empty(&amp;queue));
++&#9;KUNIT_EXPECT_TRUE(test, list_is_singular(&amp;ap-&gt;eh_done_q));
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;completed, 1);
++&#9;KUNIT_EXPECT_FALSE(test, ap-&gt;qc_active);
++}
++
++static void pmp_followup_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++
++&#9;f-&gt;followup = true;
++&#9;KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++&#9;ata_eh_autopsy(&amp;f-&gt;ap);
++&#9;KUNIT_ASSERT_EQ(test, pmp_recover_local(qc), 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;soft, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;reset_mask, 2U);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;ids, 1);
++}
++
++static void pmp_frozen_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++
++&#9;f-&gt;ops.pmp_quiesce = NULL;
++&#9;KUNIT_EXPECT_EQ(test, pmp_prepare_local(qc), -EOPNOTSUPP);
++&#9;qc-&gt;dev-&gt;pmp_read_timeout_ns = 42;
++&#9;ata_eh_autopsy(&amp;f-&gt;ap);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;ap.link.eh_context.i.action &amp; ATA_EH_RESET);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;links[0].eh_context.i.action &amp; ATA_EH_RESET);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;links[0].eh_context.i.probe_mask);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;issued, 0);
++&#9;KUNIT_ASSERT_EQ(test, sata_pmp_eh_recover(&amp;f-&gt;ap), 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 3);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;reset_mask, (unsigned int)BIT(SATA_PMP_CTRL_PORT) | 3U);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;ids, 2);
++&#9;KUNIT_EXPECT_TRUE(test, pmp_read_recovered(qc, 42));
++&#9;KUNIT_EXPECT_TRUE(test, qc-&gt;flags &amp; ATA_QCFLAG_RETRY);
++}
++
++static void pmp_pending_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++
++&#9;f-&gt;pending = true;
++&#9;KUNIT_EXPECT_EQ(test, pmp_prepare_local(&amp;f-&gt;ap.qcmd[7]), -EAGAIN);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;ap.pflags &amp; ATA_PFLAG_EH_PENDING);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;thaws, 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;issued, 0);
++}
++
++static void pmp_not_ready_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++
++&#9;f-&gt;fail_ready = true;
++&#9;KUNIT_EXPECT_EQ(test, pmp_prepare_local(&amp;f-&gt;ap.qcmd[7]), -EAGAIN);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;thaws, 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;issued, 0);
++}
++
++static void pmp_bad_id_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++
++&#9;f-&gt;bad_id = true;
++&#9;KUNIT_EXPECT_EQ(test, pmp_prepare_local(&amp;f-&gt;ap.qcmd[7]), -EIO);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;thaws, 1);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;ap.pflags &amp; ATA_PFLAG_FROZEN);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;ap.link.eh_context.i.action &amp; ATA_EH_RESET);
++}
++
++static void pmp_peer_error_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++
++&#9;KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++&#9;ata_eh_autopsy(&amp;f-&gt;ap);
++&#9;f-&gt;links[0].eh_info.serror = SERR_PROTOCOL;
++&#9;KUNIT_EXPECT_EQ(test, pmp_recover_local(qc), -EAGAIN);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 0);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;links[0].eh_info.serror);
++}
++
++static void pmp_reset_error_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++&#9;int rc;
++
++&#9;KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++&#9;ata_eh_autopsy(&amp;f-&gt;ap);
++&#9;f-&gt;fail_reset = true;
++&#9;rc = pmp_recover_local(qc);
++&#9;KUNIT_ASSERT_TRUE(test, rc &lt; 0);
++&#9;pmp_escalate(qc, rc);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 1);
++&#9;KUNIT_EXPECT_FALSE(test, f-&gt;ap.link.eh_context.pmp_local);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;ap.pflags &amp; ATA_PFLAG_FROZEN);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;ap.link.eh_context.i.action &amp; ATA_EH_RESET);
++&#9;KUNIT_EXPECT_FALSE(test, f-&gt;notifications);
++&#9;f-&gt;fail_reset = false;
++&#9;KUNIT_ASSERT_EQ(test, sata_pmp_eh_recover(&amp;f-&gt;ap), 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 4);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;reset_mask, (unsigned int)BIT(SATA_PMP_CTRL_PORT) | 3U);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;ids, 2);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;notifications, (u32)SATA_PMP_FEAT_NOTIFY);
++&#9;KUNIT_EXPECT_FALSE(test, f-&gt;ap.pflags &amp; ATA_PFLAG_FROZEN);
++&#9;KUNIT_EXPECT_TRUE(test, qc-&gt;flags &amp; ATA_QCFLAG_RETRY);
++}
++
++static void pmp_changed_disk_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++
++&#9;KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++&#9;ata_eh_autopsy(&amp;f-&gt;ap);
++&#9;f-&gt;changed_disk = true;
++&#9;KUNIT_EXPECT_TRUE(test, pmp_recover_local(qc) &lt; 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;ids, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;modes, 0);
++}
++
++static void pmp_local_success_test(struct kunit *test)
++{
++&#9;struct pmp_fixture *f = test-&gt;priv;
++&#9;struct ata_queued_cmd *qc = &amp;f-&gt;ap.qcmd[7];
++
++&#9;KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++&#9;ata_eh_autopsy(&amp;f-&gt;ap);
++&#9;KUNIT_EXPECT_FALSE(test, f-&gt;ap.link.eh_context.i.action);
++&#9;KUNIT_EXPECT_FALSE(test, f-&gt;links[0].eh_context.i.action);
++&#9;KUNIT_EXPECT_TRUE(test, f-&gt;links[1].eh_context.i.action &amp; ATA_EH_RESET);
++&#9;KUNIT_ASSERT_EQ(test, pmp_recover_local(qc), 0);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;reset_mask, 2U);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;resets, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;ids, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;modes, 1);
++&#9;KUNIT_EXPECT_EQ(test, f-&gt;notifications, (u32)SATA_PMP_FEAT_NOTIFY);
++&#9;KUNIT_EXPECT_TRUE(test, qc-&gt;flags &amp; ATA_QCFLAG_RETRY);
++&#9;KUNIT_EXPECT_TRUE(test, qc-&gt;flags &amp; ATA_QCFLAG_FAILED);
++}
++
++static struct kunit_case pmp_cases[] = {
++&#9;KUNIT_CASE(pmp_source_test),
++&#9;KUNIT_CASE(pmp_retry_test),
++&#9;KUNIT_CASE(pmp_finish_test),
++&#9;KUNIT_CASE(pmp_followup_test),
++&#9;KUNIT_CASE(pmp_frozen_test),
++&#9;KUNIT_CASE(pmp_pending_test),
++&#9;KUNIT_CASE(pmp_not_ready_test),
++&#9;KUNIT_CASE(pmp_bad_id_test),
++&#9;KUNIT_CASE(pmp_peer_error_test),
++&#9;KUNIT_CASE(pmp_reset_error_test),
++&#9;KUNIT_CASE(pmp_changed_disk_test),
++&#9;KUNIT_CASE(pmp_local_success_test),
++&#9;{}
++};
++
++static struct kunit_suite pmp_suite = {
++&#9;.name = &quot;ata-pmp-read&quot;,
++&#9;.init = pmp_fixture_init,
++&#9;.exit = pmp_fixture_exit,
++&#9;.test_cases = pmp_cases,
++};
++kunit_test_suite(pmp_suite);
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index d3ef227..9a9dc15 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -1470,3 +1470,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
+ EXPORT_SYMBOL_GPL(sata_pmp_port_ops);
+ EXPORT_SYMBOL_GPL(sata_pmp_qc_defer_cmd_switch);
+ EXPORT_SYMBOL_GPL(sata_pmp_error_handler);
++
++#ifdef CONFIG_SATA_PMP_KUNIT_TEST
++#include &quot;libata-pmp-test.c&quot;
++#endif
+</code></pre></details><h3 id="tap">QEMU · KUnit 测试输出</h3><pre>TAP version 14
+1..1
+    # Subtest: ata-pmp-read
+    1..12
+    ok 1 - pmp_source_test
+    ok 2 - pmp_retry_test
+ata0.01: hard resetting link
+    ok 3 - pmp_finish_test
+ata0.01: hard resetting link
+    ok 4 - pmp_followup_test
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.01: hard resetting link
+    ok 5 - pmp_frozen_test
+    ok 6 - pmp_pending_test
+    ok 7 - pmp_not_ready_test
+ata0.15: Port Multiplier vendor mismatch &#x27;0x0&#x27; != &#x27;0x1&#x27;
+    ok 8 - pmp_bad_id_test
+    ok 9 - pmp_peer_error_test
+ata0.01: hard resetting link
+ata0.01: reset failed, giving up
+input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314342a944b, max_idle_ns: 440795331192 ns
+clocksource: Switched to clocksource tsc
+ata0.01: hard resetting link
+    ok 10 - pmp_reset_error_test
+ata0.01: hard resetting link
+ata0.01: serial number mismatch &#x27;A1&#x27; != &#x27;@1&#x27;
+ata0.01: revalidation failed (errno=-19)
+    ok 11 - pmp_changed_disk_test
+ata0.01: hard resetting link
+    ok 12 - pmp_local_success_test
+ok 1 - ata-pmp-read
+</pre><details id="runner"><summary>复测脚本 run-kunit.py</summary><a href="#" download="run-kunit.py">下载脚本</a><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Build a disposable x86_64 test kernel from a patched Linux 5.10.276 tree.&quot;&quot;&quot;
+
+import argparse
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import tempfile
+
+
+def build(source, output, jobs):
+    def make(target):
+        subprocess.run([&quot;make&quot;, &quot;-s&quot;, f&quot;-j{jobs}&quot;, f&quot;O={output}&quot;, target],
+                       cwd=source, check=True)
+
+    make(&quot;tinyconfig&quot;)
+    enable = &quot;&quot;&quot;64BIT PRINTK PCI BLOCK SCSI BLK_DEV_SD ATA SATA_PMP SATA_AHCI
+                KALLSYMS TTY SERIAL_8250 SERIAL_8250_CONSOLE KUNIT
+                KERNEL_GZIP HIGH_RES_TIMERS SATA_PMP_KUNIT_TEST&quot;&quot;&quot;.split()
+    flags = [item for name in enable for item in (&quot;-e&quot;, name)]
+    config = output / &quot;.config&quot;
+    subprocess.run([&quot;scripts/config&quot;, &quot;--file&quot;, config, *flags, &quot;-d&quot;, &quot;KERNEL_XZ&quot;],
+                   cwd=source, check=True)
+    make(&quot;olddefconfig&quot;)
+    if &quot;CONFIG_SATA_PMP_KUNIT_TEST=y&quot; not in config.read_text().splitlines():
+        raise SystemExit(&quot;Missing CONFIG_SATA_PMP_KUNIT_TEST; apply all five patches first.&quot;)
+    make(&quot;bzImage&quot;)
+    return output / &quot;arch/x86/boot/bzImage&quot;
+
+
+def timeout(signum, frame):
+    raise TimeoutError(&quot;No KUnit result within 60 seconds&quot;)
+
+
+def test(kernel):
+    cmd = [&quot;qemu-system-x86_64&quot;, &quot;-accel&quot;, &quot;tcg&quot;, &quot;-nodefaults&quot;, &quot;-display&quot;, &quot;none&quot;,
+           &quot;-serial&quot;, &quot;stdio&quot;, &quot;-no-reboot&quot;, &quot;-kernel&quot;, kernel, &quot;-append&quot;, &quot;console=ttyS0&quot;]
+    if os.getenv(&quot;QEMU_DATA_DIR&quot;):
+        cmd += [&quot;-L&quot;, os.environ[&quot;QEMU_DATA_DIR&quot;]]
+    if os.getenv(&quot;QEMU_BIOS&quot;):
+        cmd += [&quot;-bios&quot;, os.environ[&quot;QEMU_BIOS&quot;]]
+    signal.signal(signal.SIGALRM, timeout)
+    passed = set()
+    started = False
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors=&quot;replace&quot;) as vm:
+        signal.alarm(60)
+        try:
+            for line in vm.stdout:
+                print(line, end=&quot;&quot;, flush=True)
+                if re.search(r&quot;WARNING:|BUG:|Kernel panic|not ok \d+&quot;, line):
+                    raise SystemExit(&quot;Kernel diagnostic or failing test&quot;)
+                if &quot;# Subtest: ata-pmp-read&quot; in line:
+                    started = True
+                if started:
+                    case = re.fullmatch(r&quot;ok (\d+) - pmp_\w+_test&quot;, line.strip())
+                    if case:
+                        passed.add(int(case[1]))
+                    if re.fullmatch(r&quot;ok \d+ - ata-pmp-read&quot;, line.strip()):
+                        if passed != set(range(1, 13)):
+                            raise SystemExit(f&quot;Incomplete KUnit output: {passed}&quot;)
+                        return
+            raise SystemExit(&quot;Guest ended without a passing ata-pmp-read suite&quot;)
+        finally:
+            # KUnit executes before rootfs mounting. No disk or initramfs is needed.
+            signal.alarm(0)
+            vm.terminate()
+            try:
+                vm.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                vm.kill()
+
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser(description=__doc__)
+    inp = parser.add_mutually_exclusive_group(required=True)
+    inp.add_argument(&quot;--source&quot;, type=Path, help=&quot;patched kernel source&quot;)
+    inp.add_argument(&quot;--kernel&quot;, type=Path, help=&quot;already built KUnit bzImage&quot;)
+    parser.add_argument(&quot;-j&quot;, type=int, default=4)
+    args = parser.parse_args()
+    if args.kernel:
+        test(args.kernel)
+    else:
+        with tempfile.TemporaryDirectory(prefix=&quot;pmp-kunit-&quot;) as tmp:
+            test(build(args.source.resolve(), Path(tmp).resolve(), args.j))
+</code></pre></details></article></main>
 <dialog aria-labelledby="file"><header><b id="file"></b><button type="button">关闭</button></header><pre tabindex="0"></pre><footer>Linux 5.10.276　·　随本文内嵌的节选，行号与本地源码一致</footer></dialog>
 <template id="srcA1-1" data-file="drivers/ata/libata-scsi.c  ·  L4300–4318">4300   int ata_scsi_add_hosts(struct ata_host *host, struct scsi_host_template *sht)
 4301   {
@@ -2736,4 +4597,14 @@ if('IntersectionObserver' in window){
  }}),{rootMargin:'-8% 0px -80% 0px'});
  document.querySelectorAll('article').forEach(a=>obs.observe(a));
 }
+</script><script>
+document.querySelectorAll('#C2 a[download]').forEach(a=>{
+ const text=a.parentElement.querySelector('code').textContent;
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+});
+function expandPatch(){
+ const target=document.getElementById(location.hash.slice(1));
+ if(target && target.tagName==='DETAILS') target.open=true;
+}
+addEventListener('hashchange',expandPatch);expandPatch();
 </script></body></html>

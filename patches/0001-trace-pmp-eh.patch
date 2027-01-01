@@ -1,0 +1,175 @@
+From bbbc849d55a14a934c97bc6cdbba51ea5c107fba Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:05:17 +0800
+Subject: [PATCH 1/5] ata: trace PMP timeout origin and actual reset callbacks
+
+Separate SCSI timeouts from fast drain. Trace both reset methods, including follow-up SRST and the disabled-link hardreset bypass.
+---
+ drivers/ata/libata-eh.c       | 24 ++++++++++++++++++++----
+ drivers/ata/libata-pmp.c      | 11 +++++++++--
+ include/linux/libata.h        |  1 +
+ include/trace/events/libata.h | 28 ++++++++++++++++++++++++++++
+ 4 files changed, 58 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
+index e700024..9f4b335 100644
+--- a/drivers/ata/libata-eh.c
++++ b/drivers/ata/libata-eh.c
+@@ -589,6 +589,9 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ 		struct scsi_cmnd *scmd, *tmp;
+ 		int nr_timedout = 0;
+ 
++		if (sata_pmp_attached(ap))
++			ap->pmp_eh_seq++;
++
+ 		/* This must occur under the ap->lock as we don't want
+ 		   a polled recovery to race the real interrupt handler
+ 
+@@ -617,6 +620,9 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ 					qc->err_mask |= AC_ERR_TIMEOUT;
+ 					qc->flags |= ATA_QCFLAG_FAILED;
+ 					nr_timedout++;
++					if (sata_pmp_attached(ap))
++						trace_ata_pmp_eh(qc->dev->link,
++							"scsi_timeout", i, 0);
+ 				}
+ 			} else {
+ 				/* Normal completion occurred after
+@@ -634,9 +640,11 @@ void ata_scsi_cmd_error_handler(struct Scsi_Host *host, struct ata_port *ap,
+ 		 * handler doesn't diddle with those qcs.  This must
+ 		 * be done atomically w.r.t. setting QCFLAG_FAILED.
+ 		 */
+-		if (nr_timedout)
++		if (nr_timedout) {
+ 			__ata_port_freeze(ap);
+-
++			if (sata_pmp_attached(ap))
++				trace_ata_pmp_eh(&ap->link, "frozen", -1, 0);
++		}
+ 
+ 		/* initialize eh_tries */
+ 		ap->eh_tries = ATA_EH_MAX_TRIES;
+@@ -842,8 +850,11 @@ void ata_eh_fastdrain_timerfn(struct timer_list *t)
+ 		 * in-flight qcs as timed out and freeze the port.
+ 		 */
+ 		ata_qc_for_each(ap, qc, tag) {
+-			if (qc)
+-				qc->err_mask |= AC_ERR_TIMEOUT;
++			if (!qc)
++				continue;
++			qc->err_mask |= AC_ERR_TIMEOUT;
++			if (sata_pmp_attached(ap))
++				trace_ata_pmp_eh(qc->dev->link, "fastdrain", tag, 0);
+ 		}
+ 
+ 		ata_port_freeze(ap);
+@@ -2611,6 +2622,9 @@ int ata_eh_reset(struct ata_link *link, int classify,
+ 			ehc->i.flags |= ATA_EHI_DID_SOFTRESET;
+ 
+ 		rc = ata_do_reset(link, reset, classes, deadline, true);
++		if (sata_pmp_attached(ap))
++			trace_ata_pmp_eh(link, reset == hardreset ?
++					 "hardreset" : "softreset", -1, rc);
+ 		if (rc && rc != -EAGAIN) {
+ 			failed_link = link;
+ 			goto fail;
+@@ -2653,6 +2667,8 @@ int ata_eh_reset(struct ata_link *link, int classify,
+ 
+ 			ata_eh_about_to_do(link, NULL, ATA_EH_RESET);
+ 			rc = ata_do_reset(link, reset, classes, deadline, true);
++			if (sata_pmp_attached(ap))
++				trace_ata_pmp_eh(link, "softreset", -1, rc);
+ 			if (rc) {
+ 				failed_link = link;
+ 				goto fail;
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index 5fa0670..d4ba131 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -10,6 +10,7 @@
+ #include <linux/export.h>
+ #include <linux/libata.h>
+ #include <linux/slab.h>
++#include <trace/events/libata.h>
+ #include "libata.h"
+ #include "libata-transport.h"
+ 
+@@ -878,9 +879,10 @@ static int sata_pmp_eh_handle_disabled_links(struct ata_port *ap)
+ 		/* Some PMPs require hardreset sequence to get
+ 		 * SError.N working.
+ 		 */
+-		sata_link_hardreset(link, sata_deb_timing_normal,
++		rc = sata_link_hardreset(link, sata_deb_timing_normal,
+ 				ata_deadline(jiffies, ATA_TMOUT_INTERNAL_QUICK),
+ 				NULL, NULL);
++		trace_ata_pmp_eh(link, "disabled_hardreset", -1, rc);
+ 
+ 		/* unconditionally clear SError.N */
+ 		rc = sata_scr_write(link, SCR_ERROR, SERR_PHYRDY_CHG);
+@@ -1121,9 +1123,14 @@ static int sata_pmp_eh_recover(struct ata_port *ap)
+  */
+ void sata_pmp_error_handler(struct ata_port *ap)
+ {
++	bool attached = sata_pmp_attached(ap);
++	int rc;
++
+ 	ata_eh_autopsy(ap);
+ 	ata_eh_report(ap);
+-	sata_pmp_eh_recover(ap);
++	rc = sata_pmp_eh_recover(ap);
++	if (attached)
++		trace_ata_pmp_eh(&ap->link, "recover_done", -1, rc);
+ 	ata_eh_finish(ap);
+ }
+ 
+diff --git a/include/linux/libata.h b/include/linux/libata.h
+index bd3de7d..542362c 100644
+--- a/include/linux/libata.h
++++ b/include/linux/libata.h
+@@ -853,6 +853,7 @@ struct ata_port {
+ 	struct ata_link		*slave_link;	/* see ata_slave_link_init() */
+ 
+ 	int			nr_pmp_links;	/* nr of available PMP links */
++	unsigned int		pmp_eh_seq;	/* SCSI EH invocation on this port */
+ 	struct ata_link		*pmp_link;	/* array of PMP links */
+ 	struct ata_link		*excl_link;	/* for PMP qc exclusion */
+ 
+diff --git a/include/trace/events/libata.h b/include/trace/events/libata.h
+index 72e785a..5970651 100644
+--- a/include/trace/events/libata.h
++++ b/include/trace/events/libata.h
+@@ -276,6 +276,34 @@ DEFINE_EVENT(ata_qc_complete_template, ata_qc_complete_done,
+ 	     TP_PROTO(struct ata_queued_cmd *qc),
+ 	     TP_ARGS(qc));
+ 
++TRACE_EVENT(ata_pmp_eh,
++
++	TP_PROTO(struct ata_link *link, const char *event, int tag, int rc),
++	TP_ARGS(link, event, tag, rc),
++
++	TP_STRUCT__entry(
++		__field(unsigned int, port)
++		__field(unsigned int, seq)
++		__field(int, pmp)
++		__field(int, tag)
++		__field(int, rc)
++		__string(event, event)
++	),
++
++	TP_fast_assign(
++		__entry->port = link->ap->print_id;
++		__entry->seq = link->ap->pmp_eh_seq;
++		__entry->pmp = link->pmp;
++		__entry->tag = tag;
++		__entry->rc = rc;
++		__assign_str(event, event);
++	),
++
++	TP_printk("ata%u.%02d seq=%u event=%s tag=%d rc=%d",
++		  __entry->port, __entry->pmp, __entry->seq,
++		  __get_str(event), __entry->tag, __entry->rc)
++);
++
+ TRACE_EVENT(ata_eh_link_autopsy,
+ 
+ 	TP_PROTO(struct ata_device *dev, unsigned int eh_action, unsigned int eh_err_mask),

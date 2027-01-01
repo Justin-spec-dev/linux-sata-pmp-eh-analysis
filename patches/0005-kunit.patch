@@ -1,0 +1,549 @@
+From ed14e578c130ae84da4817d348c6d34e433402d5 Mon Sep 17 00:00:00 2001
+From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:18:24 +0800
+Subject: [PATCH 5/5] ata: exercise PMP timeout decisions with a two-disk KUnit
+ fixture
+
+Mock the controller, PMP registers and disk identity. Run real libata internal commands, autopsy and link recovery. Test conservative rejection, bounded fallback and single QC completion. No physical PMP is accessed.
+---
+ drivers/ata/Kconfig           |  11 +
+ drivers/ata/libata-pmp-test.c | 495 ++++++++++++++++++++++++++++++++++
+ drivers/ata/libata-pmp.c      |   4 +
+ 3 files changed, 510 insertions(+)
+ create mode 100644 drivers/ata/libata-pmp-test.c
+
+diff --git a/drivers/ata/Kconfig b/drivers/ata/Kconfig
+index 00fcbe2..af5d8fe 100644
+--- a/drivers/ata/Kconfig
++++ b/drivers/ata/Kconfig
+@@ -102,6 +102,17 @@ config SATA_PMP
+ 	  This option adds support for SATA Port Multipliers
+ 	  (the SATA version of an ethernet hub, or SAS expander).
+ 
++config SATA_PMP_KUNIT_TEST
++	bool "KUnit tests for PMP read timeout recovery"
++	depends on SATA_PMP && ATA=y && KUNIT=y
++	help
++	  Run PMP error handling against a synthetic two-disk port.
++	  Check recovery scope, stale requests, controller rechecks,
++	  notification state and fallback after injected failures.
++	  No real command is sent. Use only in a test kernel.
++
++	  If unsure, say N.
++
+ if HAS_DMA
+ 
+ comment "Controllers with non-SFF native interface"
+diff --git a/drivers/ata/libata-pmp-test.c b/drivers/ata/libata-pmp-test.c
+new file mode 100644
+index 0000000..e8240a8
+--- /dev/null
++++ b/drivers/ata/libata-pmp-test.c
+@@ -0,0 +1,495 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Included by libata-pmp.c so tests exercise the private EH helpers. */
++#include <kunit/test.h>
++#include <scsi/scsi_device.h>
++
++struct pmp_fixture {
++	struct ata_port ap;
++	struct ata_port_operations ops;
++	struct ata_link links[2];
++	struct scsi_device disks[2];
++	struct scsi_cmnd cmd;
++	struct request rq;
++	u8 cdb[10];
++	int thaws, issued, resets, ids, modes, soft, completed;
++	unsigned int reset_mask;
++	u32 notifications;
++	bool pending, bad_id, fail_reset, changed_disk, fail_ready, followup;
++};
++
++static int mock_fence(struct ata_queued_cmd *qc)
++{
++	struct pmp_fixture *f = qc->ap->private_data;
++
++	if (f->pending)
++		qc->ap->pflags |= ATA_PFLAG_EH_PENDING;
++	return 0;
++}
++
++static bool mock_ready(struct ata_port *ap)
++{
++	struct pmp_fixture *f = ap->private_data;
++
++	return !f->fail_ready;
++}
++
++static void mock_freeze(struct ata_port *ap)
++{
++}
++
++static void mock_thaw(struct ata_port *ap)
++{
++	struct pmp_fixture *f = ap->private_data;
++
++	f->thaws++;
++}
++
++static int mock_scr(struct ata_link *link, unsigned int reg, u32 *val)
++{
++	*val = reg == SCR_STATUS ? 3 : 0;
++	return 0;
++}
++
++static int mock_scr_write(struct ata_link *link, unsigned int reg, u32 val)
++{
++	return reg == SCR_NOTIFICATION ? 0 : -EINVAL;
++}
++
++static enum ata_completion_errors mock_prep(struct ata_queued_cmd *qc)
++{
++	return 0;
++}
++
++static bool mock_result(struct ata_queued_cmd *qc)
++{
++	struct pmp_fixture *f = qc->ap->private_data;
++	struct ata_taskfile *tf = &qc->tf;
++	u32 val = 0;
++
++	if (tf->device == SATA_PMP_CTRL_PORT) {
++		if (tf->command == ATA_CMD_PMP_WRITE &&
++		    tf->feature == SATA_PMP_GSCR_FEAT_EN)
++			f->notifications = tf->nsect;
++		val = qc->dev->gscr[tf->feature];
++		if (tf->feature == SATA_PMP_GSCR_FEAT_EN)
++			val = f->notifications;
++		if (f->bad_id && tf->feature == SATA_PMP_GSCR_PROD_ID)
++			val ^= 1;
++	} else if (tf->feature == SCR_STATUS) {
++		val = 3;
++	}
++	qc->result_tf.nsect = val;
++	qc->result_tf.lbal = val >> 8;
++	qc->result_tf.lbam = val >> 16;
++	qc->result_tf.lbah = val >> 24;
++	return true;
++}
++
++static unsigned int mock_issue(struct ata_queued_cmd *qc)
++{
++	struct pmp_fixture *f = qc->ap->private_data;
++
++	f->issued++;
++	if (!ata_tag_internal(qc->tag) ||
++	    (qc->tf.command != ATA_CMD_PMP_READ && qc->tf.command != ATA_CMD_PMP_WRITE))
++		return AC_ERR_SYSTEM;
++	ata_qc_complete(qc);
++	return 0;
++}
++
++static int mock_softreset(struct ata_link *link, unsigned int *classes, unsigned long deadline)
++{
++	struct pmp_fixture *f = link->ap->private_data;
++
++	f->soft++;
++	f->reset_mask |= BIT(link->pmp);
++	classes[0] = ata_is_host_link(link) ? ATA_DEV_PMP : ATA_DEV_ATA;
++	return 0;
++}
++
++static int mock_reset(struct ata_link *link, unsigned int *classes, unsigned long deadline)
++{
++	struct pmp_fixture *f = link->ap->private_data;
++
++	f->resets++;
++	f->reset_mask |= BIT(link->pmp);
++	if (f->followup)
++		return -EAGAIN;
++	classes[0] = ata_is_host_link(link) ? ATA_DEV_PMP : ATA_DEV_ATA;
++	return f->fail_reset ? -EIO : 0;
++}
++
++static unsigned int mock_read_id(struct ata_device *dev, struct ata_taskfile *tf, u16 *id)
++{
++	struct pmp_fixture *f = dev->link->ap->private_data;
++
++	f->ids++;
++	memcpy(id, dev->id, sizeof(dev->id));
++	if (f->changed_disk)
++		id[ATA_ID_SERNO] ^= 0x100;
++	swap_buf_le16(id, ATA_ID_WORDS);
++	return 0;
++}
++
++static int mock_mode(struct ata_link *link, struct ata_device **failed)
++{
++	struct pmp_fixture *f = link->ap->private_data;
++
++	f->modes++;
++	return 0;
++}
++
++static void mock_rescan(struct work_struct *work)
++{
++}
++
++static void mock_complete(struct ata_queued_cmd *qc)
++{
++	struct pmp_fixture *f = qc->ap->private_data;
++
++	f->completed++;
++	ata_qc_free(qc);
++}
++
++static int pmp_fixture_init(struct kunit *test)
++{
++	struct pmp_fixture *f = kunit_kzalloc(test, sizeof(*f), GFP_KERNEL);
++	struct ata_port *ap;
++	struct ata_queued_cmd *qc;
++	struct ata_device *pmp;
++	int i;
++
++	if (!f)
++		return -ENOMEM;
++	test->priv = f;
++	ap = &f->ap;
++	ap->host = kunit_kzalloc(test, sizeof(*ap->host), GFP_KERNEL);
++	if (!ap->host)
++		return -ENOMEM;
++	spin_lock_init(&ap->host->lock);
++	mutex_init(&ap->host->eh_mutex);
++	ap->lock = &ap->host->lock;
++	ap->private_data = f;
++	ap->ops = &f->ops;
++	f->ops.error_handler = sata_pmp_error_handler;
++	f->ops.pmp_quiesce = mock_fence;
++	f->ops.pmp_ready = mock_ready;
++	f->ops.freeze = mock_freeze;
++	f->ops.thaw = mock_thaw;
++	f->ops.scr_read = mock_scr;
++	f->ops.scr_write = mock_scr_write;
++	f->ops.hardreset = mock_reset;
++	f->ops.softreset = mock_softreset;
++	f->ops.qc_prep = mock_prep;
++	f->ops.qc_issue = mock_issue;
++	f->ops.qc_fill_rtf = mock_result;
++	f->ops.pmp_hardreset = mock_reset;
++	f->ops.pmp_softreset = mock_softreset;
++	f->ops.read_id = mock_read_id;
++	f->ops.set_mode = mock_mode;
++	ata_sff_port_init(ap);
++	INIT_LIST_HEAD(&ap->eh_done_q);
++	init_completion(&ap->park_req_pending);
++	INIT_WORK(&ap->scsi_rescan_task, mock_rescan);
++	ap->flags = ATA_FLAG_SATA | ATA_FLAG_PMP | ATA_FLAG_AN;
++	ap->pflags = ATA_PFLAG_FROZEN | ATA_PFLAG_EH_IN_PROGRESS;
++	ap->eh_tries = ATA_EH_MAX_TRIES;
++	ap->target_lpm_policy = ATA_LPM_MAX_POWER;
++	ata_link_init(ap, &ap->link, SATA_PMP_CTRL_PORT);
++	ap->link.lpm_policy = ATA_LPM_MAX_POWER;
++	ap->nr_pmp_links = ARRAY_SIZE(f->links);
++	ap->pmp_link = f->links;
++	pmp = ap->link.device;
++	pmp->class = ATA_DEV_PMP;
++	pmp->flags = ATA_DFLAG_AN;
++	pmp->gscr[SATA_PMP_GSCR_PORT_INFO] = ap->nr_pmp_links;
++	pmp->gscr[SATA_PMP_GSCR_ERROR_EN] = SERR_PHYRDY_CHG;
++	pmp->gscr[SATA_PMP_GSCR_FEAT] = SATA_PMP_FEAT_NOTIFY;
++	pmp->gscr[SATA_PMP_GSCR_FEAT_EN] = SATA_PMP_FEAT_NOTIFY;
++	f->notifications = SATA_PMP_FEAT_NOTIFY;
++	for (i = 0; i < ap->nr_pmp_links; i++) {
++		struct ata_device *dev = f->links[i].device;
++
++		ata_link_init(ap, &f->links[i], i);
++		f->links[i].lpm_policy = ATA_LPM_MAX_POWER;
++		dev->class = ATA_DEV_ATA;
++		dev->sdev = &f->disks[i];
++		dev->id[ATA_ID_MAJOR_VER] = BIT(7);
++		dev->id[ATA_ID_CAPABILITY] = BIT(9);
++		dev->id[ATA_ID_LBA_CAPACITY] = 1024;
++		dev->id[ATA_ID_SERNO] = 0x4130 + i;
++		dev->n_sectors = 1024;
++	}
++	f->cdb[0] = READ_10;
++	f->cmd.cmnd = f->cdb;
++	f->cmd.request = &f->rq;
++	f->cmd.device = &f->disks[1];
++	f->cmd.allowed = 5;
++	f->rq.cmd_flags = REQ_OP_READ;
++	qc = &ap->qcmd[7];
++	qc->ap = ap;
++	qc->dev = f->links[1].device;
++	ata_qc_reinit(qc);
++	qc->scsicmd = &f->cmd;
++	qc->complete_fn = mock_complete;
++	qc->tag = qc->hw_tag = 7;
++	qc->flags = ATA_QCFLAG_ACTIVE | ATA_QCFLAG_FAILED | ATA_QCFLAG_IO |
++		    ATA_QCFLAG_PMP_TIMEOUT;
++	qc->tf.command = ATA_CMD_READ_EXT;
++	qc->tf.protocol = ATA_PROT_DMA;
++	qc->err_mask = AC_ERR_TIMEOUT;
++	qc->dma_dir = DMA_FROM_DEVICE;
++	f->links[1].active_tag = qc->tag;
++	ap->qc_active = BIT_ULL(qc->tag);
++	ap->nr_active_links = 1;
++	ata_eh_acquire(ap);
++	return 0;
++}
++
++static void pmp_fixture_exit(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++
++	flush_work(&f->ap.scsi_rescan_task);
++	ata_eh_release(&f->ap);
++}
++
++static void pmp_source_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_port *ap = &f->ap;
++	struct ata_queued_cmd *qc = &ap->qcmd[7];
++
++	KUNIT_EXPECT_PTR_EQ(test, pmp_single_read(ap), qc);
++	ap->qc_active |= BIT_ULL(1);
++	KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++	ap->qc_active = BIT_ULL(7);
++	qc->tf.command = ATA_CMD_FLUSH_EXT;
++	KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++	qc->tf.command = ATA_CMD_READ_EXT;
++	qc->tf.flags |= ATA_TFLAG_WRITE;
++	KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++	qc->tf.flags &= ~ATA_TFLAG_WRITE;
++	ap->link.eh_context.i.err_mask = AC_ERR_HOST_BUS;
++	KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++	ap->link.eh_context.i.err_mask = 0;
++	qc->flags &= ~ATA_QCFLAG_PMP_TIMEOUT;
++	KUNIT_EXPECT_FALSE(test, pmp_single_read(ap));
++}
++
++static void pmp_retry_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++
++	KUNIT_EXPECT_FALSE(test, pmp_repeat_read(qc->dev, NSEC_PER_SEC));
++	KUNIT_EXPECT_TRUE(test, pmp_repeat_read(qc->dev, 61ULL * NSEC_PER_SEC));
++	KUNIT_EXPECT_FALSE(test, pmp_repeat_read(qc->dev, 122ULL * NSEC_PER_SEC));
++	qc->flags |= ATA_QCFLAG_RETRY;
++	KUNIT_EXPECT_FALSE(test, pmp_end_read_retry(qc, true, true));
++	f->cmd.retries = 1;
++	KUNIT_EXPECT_FALSE(test, pmp_end_read_retry(qc, true, false));
++	KUNIT_EXPECT_FALSE(test, pmp_end_read_retry(qc, false, true));
++	KUNIT_EXPECT_TRUE(test, pmp_end_read_retry(qc, true, true));
++	KUNIT_EXPECT_FALSE(test, qc->flags & ATA_QCFLAG_RETRY);
++	KUNIT_EXPECT_EQ(test, qc->err_mask, (unsigned int)AC_ERR_TIMEOUT);
++	ata_dev_init(qc->dev);
++	KUNIT_EXPECT_FALSE(test, qc->dev->pmp_read_timeout_ns);
++}
++
++static void pmp_finish_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_port *ap = &f->ap;
++	struct ata_queued_cmd *qc = &ap->qcmd[7];
++	LIST_HEAD(queue);
++
++	ap->pflags = 0;
++	qc->flags = ATA_QCFLAG_IO | ATA_QCFLAG_ACTIVE;
++	qc->err_mask = 0;
++	f->cmd.retries = 1;
++	list_add(&f->cmd.eh_entry, &queue);
++	ata_scsi_cmd_error_handler(NULL, ap, &queue);
++	ap->pflags |= ATA_PFLAG_EH_IN_PROGRESS;
++	KUNIT_ASSERT_PTR_EQ(test, pmp_single_read(ap), qc);
++	KUNIT_EXPECT_TRUE(test, ap->pflags & ATA_PFLAG_FROZEN);
++	KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++	ata_eh_autopsy(ap);
++	KUNIT_ASSERT_EQ(test, pmp_recover_local(qc), 0);
++	ap->link.eh_context.pmp_local = NULL;
++	qc->dev->pmp_read_timeout_ns = 42;
++	KUNIT_ASSERT_TRUE(test, pmp_read_recovered(qc, 42));
++	KUNIT_ASSERT_TRUE(test, pmp_end_read_retry(qc, true, true));
++	ata_eh_finish(ap);
++	KUNIT_EXPECT_EQ(test, f->cmd.retries, f->cmd.allowed);
++	KUNIT_EXPECT_TRUE(test, list_empty(&queue));
++	KUNIT_EXPECT_TRUE(test, list_is_singular(&ap->eh_done_q));
++	KUNIT_EXPECT_EQ(test, f->completed, 1);
++	KUNIT_EXPECT_FALSE(test, ap->qc_active);
++}
++
++static void pmp_followup_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++
++	f->followup = true;
++	KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++	ata_eh_autopsy(&f->ap);
++	KUNIT_ASSERT_EQ(test, pmp_recover_local(qc), 0);
++	KUNIT_EXPECT_EQ(test, f->resets, 1);
++	KUNIT_EXPECT_EQ(test, f->soft, 1);
++	KUNIT_EXPECT_EQ(test, f->reset_mask, 2U);
++	KUNIT_EXPECT_EQ(test, f->ids, 1);
++}
++
++static void pmp_frozen_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++
++	f->ops.pmp_quiesce = NULL;
++	KUNIT_EXPECT_EQ(test, pmp_prepare_local(qc), -EOPNOTSUPP);
++	qc->dev->pmp_read_timeout_ns = 42;
++	ata_eh_autopsy(&f->ap);
++	KUNIT_EXPECT_TRUE(test, f->ap.link.eh_context.i.action & ATA_EH_RESET);
++	KUNIT_EXPECT_TRUE(test, f->links[0].eh_context.i.action & ATA_EH_RESET);
++	KUNIT_EXPECT_TRUE(test, f->links[0].eh_context.i.probe_mask);
++	KUNIT_EXPECT_EQ(test, f->issued, 0);
++	KUNIT_ASSERT_EQ(test, sata_pmp_eh_recover(&f->ap), 0);
++	KUNIT_EXPECT_EQ(test, f->resets, 3);
++	KUNIT_EXPECT_EQ(test, f->reset_mask, (unsigned int)BIT(SATA_PMP_CTRL_PORT) | 3U);
++	KUNIT_EXPECT_EQ(test, f->ids, 2);
++	KUNIT_EXPECT_TRUE(test, pmp_read_recovered(qc, 42));
++	KUNIT_EXPECT_TRUE(test, qc->flags & ATA_QCFLAG_RETRY);
++}
++
++static void pmp_pending_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++
++	f->pending = true;
++	KUNIT_EXPECT_EQ(test, pmp_prepare_local(&f->ap.qcmd[7]), -EAGAIN);
++	KUNIT_EXPECT_TRUE(test, f->ap.pflags & ATA_PFLAG_EH_PENDING);
++	KUNIT_EXPECT_EQ(test, f->thaws, 0);
++	KUNIT_EXPECT_EQ(test, f->issued, 0);
++}
++
++static void pmp_not_ready_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++
++	f->fail_ready = true;
++	KUNIT_EXPECT_EQ(test, pmp_prepare_local(&f->ap.qcmd[7]), -EAGAIN);
++	KUNIT_EXPECT_EQ(test, f->thaws, 0);
++	KUNIT_EXPECT_EQ(test, f->issued, 0);
++}
++
++static void pmp_bad_id_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++
++	f->bad_id = true;
++	KUNIT_EXPECT_EQ(test, pmp_prepare_local(&f->ap.qcmd[7]), -EIO);
++	KUNIT_EXPECT_EQ(test, f->thaws, 1);
++	KUNIT_EXPECT_TRUE(test, f->ap.pflags & ATA_PFLAG_FROZEN);
++	KUNIT_EXPECT_TRUE(test, f->ap.link.eh_context.i.action & ATA_EH_RESET);
++}
++
++static void pmp_peer_error_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++
++	KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++	ata_eh_autopsy(&f->ap);
++	f->links[0].eh_info.serror = SERR_PROTOCOL;
++	KUNIT_EXPECT_EQ(test, pmp_recover_local(qc), -EAGAIN);
++	KUNIT_EXPECT_EQ(test, f->resets, 0);
++	KUNIT_EXPECT_TRUE(test, f->links[0].eh_info.serror);
++}
++
++static void pmp_reset_error_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++	int rc;
++
++	KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++	ata_eh_autopsy(&f->ap);
++	f->fail_reset = true;
++	rc = pmp_recover_local(qc);
++	KUNIT_ASSERT_TRUE(test, rc < 0);
++	pmp_escalate(qc, rc);
++	KUNIT_EXPECT_EQ(test, f->resets, 1);
++	KUNIT_EXPECT_FALSE(test, f->ap.link.eh_context.pmp_local);
++	KUNIT_EXPECT_TRUE(test, f->ap.pflags & ATA_PFLAG_FROZEN);
++	KUNIT_EXPECT_TRUE(test, f->ap.link.eh_context.i.action & ATA_EH_RESET);
++	KUNIT_EXPECT_FALSE(test, f->notifications);
++	f->fail_reset = false;
++	KUNIT_ASSERT_EQ(test, sata_pmp_eh_recover(&f->ap), 0);
++	KUNIT_EXPECT_EQ(test, f->resets, 4);
++	KUNIT_EXPECT_EQ(test, f->reset_mask, (unsigned int)BIT(SATA_PMP_CTRL_PORT) | 3U);
++	KUNIT_EXPECT_EQ(test, f->ids, 2);
++	KUNIT_EXPECT_EQ(test, f->notifications, (u32)SATA_PMP_FEAT_NOTIFY);
++	KUNIT_EXPECT_FALSE(test, f->ap.pflags & ATA_PFLAG_FROZEN);
++	KUNIT_EXPECT_TRUE(test, qc->flags & ATA_QCFLAG_RETRY);
++}
++
++static void pmp_changed_disk_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++
++	KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++	ata_eh_autopsy(&f->ap);
++	f->changed_disk = true;
++	KUNIT_EXPECT_TRUE(test, pmp_recover_local(qc) < 0);
++	KUNIT_EXPECT_EQ(test, f->resets, 1);
++	KUNIT_EXPECT_EQ(test, f->ids, 1);
++	KUNIT_EXPECT_EQ(test, f->modes, 0);
++}
++
++static void pmp_local_success_test(struct kunit *test)
++{
++	struct pmp_fixture *f = test->priv;
++	struct ata_queued_cmd *qc = &f->ap.qcmd[7];
++
++	KUNIT_ASSERT_EQ(test, pmp_prepare_local(qc), 0);
++	ata_eh_autopsy(&f->ap);
++	KUNIT_EXPECT_FALSE(test, f->ap.link.eh_context.i.action);
++	KUNIT_EXPECT_FALSE(test, f->links[0].eh_context.i.action);
++	KUNIT_EXPECT_TRUE(test, f->links[1].eh_context.i.action & ATA_EH_RESET);
++	KUNIT_ASSERT_EQ(test, pmp_recover_local(qc), 0);
++	KUNIT_EXPECT_EQ(test, f->reset_mask, 2U);
++	KUNIT_EXPECT_EQ(test, f->resets, 1);
++	KUNIT_EXPECT_EQ(test, f->ids, 1);
++	KUNIT_EXPECT_EQ(test, f->modes, 1);
++	KUNIT_EXPECT_EQ(test, f->notifications, (u32)SATA_PMP_FEAT_NOTIFY);
++	KUNIT_EXPECT_TRUE(test, qc->flags & ATA_QCFLAG_RETRY);
++	KUNIT_EXPECT_TRUE(test, qc->flags & ATA_QCFLAG_FAILED);
++}
++
++static struct kunit_case pmp_cases[] = {
++	KUNIT_CASE(pmp_source_test),
++	KUNIT_CASE(pmp_retry_test),
++	KUNIT_CASE(pmp_finish_test),
++	KUNIT_CASE(pmp_followup_test),
++	KUNIT_CASE(pmp_frozen_test),
++	KUNIT_CASE(pmp_pending_test),
++	KUNIT_CASE(pmp_not_ready_test),
++	KUNIT_CASE(pmp_bad_id_test),
++	KUNIT_CASE(pmp_peer_error_test),
++	KUNIT_CASE(pmp_reset_error_test),
++	KUNIT_CASE(pmp_changed_disk_test),
++	KUNIT_CASE(pmp_local_success_test),
++	{}
++};
++
++static struct kunit_suite pmp_suite = {
++	.name = "ata-pmp-read",
++	.init = pmp_fixture_init,
++	.exit = pmp_fixture_exit,
++	.test_cases = pmp_cases,
++};
++kunit_test_suite(pmp_suite);
+diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
+index d3ef227..9a9dc15 100644
+--- a/drivers/ata/libata-pmp.c
++++ b/drivers/ata/libata-pmp.c
+@@ -1470,3 +1470,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
+ EXPORT_SYMBOL_GPL(sata_pmp_port_ops);
+ EXPORT_SYMBOL_GPL(sata_pmp_qc_defer_cmd_switch);
+ EXPORT_SYMBOL_GPL(sata_pmp_error_handler);
++
++#ifdef CONFIG_SATA_PMP_KUNIT_TEST
++#include "libata-pmp-test.c"
++#endif

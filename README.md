@@ -2,12 +2,15 @@
 
 以 **Linux 5.10.276、标准 AHCI 和四盘 SATA 端口倍增器（PMP）** 为例，跟踪 B 盘的一条读命令超时后，A、C、D 三块健康盘为什么也会停顿、复位，以及在哪些条件下可以缩小复位范围。
 
+**当前进度：** 已提供 [5 个可应用的内核补丁](patches/)及 [12 项 KUnit 测试记录](tests/kunit.tap)。模拟端口验证了只复位 B 的软件路径。**通用 AHCI 尚无能保证旧命令、DMA 和迟到 FIS 均已受控的平台实现，仍走标准恢复。** 两项策略默认关闭，不自动离线阵列成员。
+
 | 阅读入口 | 内容 |
 | --- | --- |
 | [上篇 · 故障分析](01-incident.md) | 从 SCSI 停发到上行和下行复位的完整调用路径、上游设计依据、RAID5 条带写示例和现场取证 |
 | [下篇 · 补丁设计](02-recovery.md) | 同一故障在改动前后的流程对照、重试预算、单盘隔离、局部恢复准入、失败回退和验收用例 |
-| [PDF 合订本](SATA-PMP-EH.pdf) | 17 页，含目录、9 张图和逐页源码索引，适合评审和打印 |
-| [下载离线 HTML](https://raw.githubusercontent.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/main/SATA-PMP-EH.html?download=1) | 保存到本地后用浏览器打开，点击正文上标查看对应源码摘录 |
+| [代码实现与复测](03-implementation.md) | 修改前后 C 代码、补丁顺序、开关、回退、测试命令和硬件适配要求 |
+| [PDF 合订本](SATA-PMP-EH.pdf) | 17 页图文分析和设计，含 9 张图、逐页源码索引和实现入口 |
+| [下载离线 HTML](https://raw.githubusercontent.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/main/SATA-PMP-EH.html?download=1) | 本地打开，点击正文上标查源码；附录可直接展开 5 个完整补丁和测试结果 |
 
 ![B 盘超时后，现有路径、仅限重试和局部恢复成功三种情形的复位范围](figures/compare.svg)
 
@@ -17,4 +20,4 @@
 2. **看实际复位对象。** 仅限制重试仍可能触发首次整体复位。局部恢复成功且没有其他异常时，目标是上行 `.15` 和健康盘 `.00`、`.02`、`.03` 的实际链路复位次数均为零。后台 [SCSI 设备复查](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-scsi.c#L4694-L4719)仍可能遍历同组设备，应与链路复位分开统计。
 3. **看阵列结果。** 结合成员离线事件、业务延迟、重试次数和数据校验判断。无法证明旧命令与 DMA 已停止时，保留标准恢复路径。尤其要注意 [PMP 内部命令使用硬件槽 0](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-core.c#L1524-L1548)，不能仅凭清除忙状态就复用命令槽。
 
-**验证状态：** 故障路径依据 [Linux v5.10.276 源码](https://github.com/gregkh/linux/tree/v5.10.276) 静态核对。补丁部分为设计评审稿，仓库不含可应用的内核补丁；改动效果仍需在目标控制器、PMP 和固件组合上实测。
+**验证范围：** 基于 [Linux v5.10.276](https://github.com/gregkh/linux/tree/v5.10.276)，已检查补丁应用、x86_64 编译和 QEMU 内核单元测试。尚无实机故障注入、阵列完整性或延迟数据。请勿直接部署到生产阵列。

@@ -1,6 +1,8 @@
 # 如何把复位范围限制在故障盘
 
-**补丁设计评审稿 · Linux 5.10.276**　延续[故障分析](01-incident.md)的四盘示例。以下“改后”均为满足前提后的设计预期；尚无可执行补丁、硬件适配结论或实测数据。未知控制器和 PMP 组合默认走原流程。
+**补丁设计 · Linux 5.10.276**　延续[故障分析](01-incident.md)的四盘示例。下文说明目标和验收条件。已实现部分见 [C 代码与复测](03-implementation.md)及 [5 个补丁](patches/)。通用 AHCI 仍走标准恢复，单盘复位只在模拟端口验证过。
+
+> **当前实现范围。** 默认记录。可选策略只限制已经重试过的普通读请求；自动隔离、阵列授权和换盘管理仍是设计目标。两个开关都不能向通用 AHCI 提供终止旧命令的能力。
 
 > **建议分两步实施。** 先统计并限制同一故障盘反复触发恢复，再针对有硬件依据的组合尝试局部复位。第一步能减少反复停顿；只有第二步成功，才有机会免去首次上行和健康盘复位。
 
@@ -69,7 +71,9 @@
 3. 只有驱动证明安全，才在 SCSI 仍停发、EH 仍独占时[按协议解冻端口](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-eh.c#L1134-L1149)，允许内部管理命令。核对 [PMP 产品 ID](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-pmp.c#L729-L748)、控制通路、连接状态与拓扑；产品 ID 一致本身不足以证明同一设备。
 4. 仅对这次明确归因的 B 超时，抑制[向上复制 TIMEOUT](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-eh.c#L2031-L2033)。保留 B 的错误及 RESET，也保留其他来源的错误。分析发现新异常立即退出局部模式，走公共恢复。
 
-### 控制流程示意（伪代码，不是可应用的 diff）
+### 控制流程示意
+
+实际入口见 [0004 · `sata_pmp_error_handler()`](patches/0004-local-recovery.patch#L319-L359)。当前补丁遇到局部恢复失败时一律交回标准恢复；图中隔离分支留给阵列策略实现。
 
 ```text
 保存原始事件；保留标准 SCSI 接管与 ATA 冻结
@@ -112,7 +116,7 @@
 
 ## 如何拆分补丁、采集证据？
 
-建议把策略和硬件适配拆开评审。以下编号是拟议提交顺序，所有新增字段、开关、回调和事件均为设计项。默认关闭行为变更，未适配平台保持原有处理。
+下表列出设计目标。实际的 [0001–0005](03-implementation.md) 覆盖观测、读重试限制、硬件检查、局部恢复和 KUnit。第 02 项中的自动隔离和第 03 项中的具体芯片实现尚未交付。
 
 | 提交 | 主要改动位置 | 可单独验收的结果 |
 |---|---|---|
@@ -125,14 +129,14 @@
 
 建议携带事件编号、连接代次、单调时间、ATA 端口、PMP 号、QC tag、原始错误来源、动作、复位方式、返回值与回退原因。中断清除或引擎重启前保存必要的硬件状态。区分原始错误和派生错误，计数同时覆盖 [AHCI 上行](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libahci.c#L1572-L1585)、[下行默认硬复位](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-core.c#L3585-L3595)与直接调用 `sata_link_hardreset()` 的旁路。
 
-以下是**拟新增事件的示意输出**，用于说明验收目标：
+以下是按 `libata:ata_pmp_eh` 格式写的**示例片段**，省略了冻结和收尾等事件。字段及统计边界见[实现说明](03-implementation.md#trace)。示例中的 `-11` 对应 x86_64 的 `-EAGAIN`。
 
 ```text
-id=42 port=1 pmp=01 event=timeout origin=scsi tag=7
-id=42 port=1 event=scope mode=local reason=controller_safe
-id=42 port=1 pmp=01 event=reset method=hard rc=-EAGAIN
-id=42 port=1 pmp=01 event=reset method=soft rc=0
-id=42 port=1 event=finish host_resets=0 peer_resets=0
+ata1.01 seq=42 event=scsi_timeout tag=7 rc=0
+ata1.01 seq=42 event=local_begin tag=7 rc=0
+ata1.01 seq=42 event=hardreset tag=-1 rc=-11
+ata1.01 seq=42 event=softreset tag=-1 rc=0
+ata1.01 seq=42 event=local_done tag=7 rc=0
 ```
 
 `-EAGAIN` 在此例中指[在线链路要求追加软复位](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-eh.c#L2447-L2456)。同一目标可能有多次回调，因此验收应同时统计**被复位的不同链路**和**各方法的调用次数**。
