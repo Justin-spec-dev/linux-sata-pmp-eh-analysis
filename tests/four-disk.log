@@ -595,7 +595,7 @@ AB thaw
 AB H.00 rc=-11
 AB S.00 rc=0
 input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
-clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314330e302e, max_idle_ns: 440795325738 ns
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x31433fb2e38, max_idle_ns: 440795229393 ns
 clocksource: Switched to clocksource tsc
 ata0.01: hard resetting link
 AB H.01 rc=-11
@@ -697,9 +697,9 @@ AB mode.02
 AB ID.03
 AB mode.03
 AB notify=8
-AB QC.01 err=4 retry_flag=1
+AB QC.01 err=4 retry_flag=0
 ata0: EH complete
-AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=1/5
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=5/5
     ok 1 - no_fence
 AB begin case=supported retries_in=0
 AB freeze
@@ -742,8 +742,6 @@ AB thaw
 AB H.00 rc=-11
 AB S.00 rc=0
 input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
-clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314442a286c, max_idle_ns: 440795369380 ns
-clocksource: Switched to clocksource tsc
 ata0.01: hard resetting link
 AB H.01 rc=-11
 AB S.01 rc=0

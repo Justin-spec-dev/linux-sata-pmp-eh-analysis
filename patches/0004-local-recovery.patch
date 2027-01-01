@@ -1,4 +1,4 @@
-From 174deb79b6c978fbd3915f70b6a7a3b8e9944269 Mon Sep 17 00:00:00 2001
+From b394fc6a250a42da63750a57003c27ba2e75a8a0 Mon Sep 17 00:00:00 2001
 From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 11:13:59 +0800
 Subject: [PATCH 4/5] ata: try one fenced PMP link recovery before escalating
@@ -6,11 +6,11 @@ Subject: [PATCH 4/5] ata: try one fenced PMP link recovery before escalating
 
 Make local recovery opt-in and require a fully populated ATA topology. Qualify the controller before thaw, verify management commands, retain all independent errors, and leave fallback and QC completion to existing EH.
 ---
- drivers/ata/libata-eh.c  |  47 +++++++---
- drivers/ata/libata-pmp.c | 190 ++++++++++++++++++++++++++++++++++++++-
+ drivers/ata/libata-eh.c  |  47 ++++++++--
+ drivers/ata/libata-pmp.c | 195 ++++++++++++++++++++++++++++++++++++++-
  drivers/ata/libata.h     |   1 +
  include/linux/libata.h   |   1 +
- 4 files changed, 228 insertions(+), 11 deletions(-)
+ 4 files changed, 233 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
 index bc696f5..6895cfc 100644
@@ -134,7 +134,7 @@ index bc696f5..6895cfc 100644
  		if (dev)
  			ata_eh_handle_dev_fail(dev, rc);
 diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
-index 7c4ce28..d3ef227 100644
+index 7c4ce28..b28795a 100644
 --- a/drivers/ata/libata-pmp.c
 +++ b/drivers/ata/libata-pmp.c
 @@ -23,6 +23,11 @@ module_param(pmp_limit_read_retry, bool, 0444);
@@ -324,14 +324,19 @@ index 7c4ce28..d3ef227 100644
  	unsigned long flags;
  	u64 stamp = 0;
  	int rc;
-@@ -1263,9 +1429,31 @@ void sata_pmp_error_handler(struct ata_port *ap)
+@@ -1263,9 +1429,36 @@ void sata_pmp_error_handler(struct ata_port *ap)
  		spin_unlock_irqrestore(ap->lock, flags);
  	}
  
 +	if (qc && pmp_local_read) {
 +		rc = pmp_prepare_local(qc);
 +		if (rc) {
-+			repeat = false;
++			/*
++			 * Hardware-changing failures cancel this round's retry
++			 * policy; refusals before any change remain independent.
++			 */
++			if (ap->link.eh_context.i.action)
++				repeat = false;
 +			trace_ata_pmp_eh(qc->dev->link, "local_denied", qc->tag, rc);
 +		} else {
 +			local = true;

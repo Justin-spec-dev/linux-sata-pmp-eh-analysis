@@ -1,8 +1,11 @@
 # 一次 B 盘读超时：原版与补丁版的完整时序
 
-[单页 PDF](04-eh-timing.pdf) · [四盘模拟日志](tests/four-disk.log) · [KUnit 模拟端口](tests/compare-eh.c) · [对照脚本](tests/compare-eh.py) · [补丁说明](03-implementation.md)
+[单页图 PDF](04-eh-timing.pdf) · [四盘模拟日志](tests/four-disk.log) · [KUnit 模拟端口](tests/compare-eh.c) · [对照脚本](tests/compare-eh.py) · [补丁说明](03-implementation.md) · [项目首页](README.md)
 
 **结论：四盘模拟验证了有条件缩小复位范围。** 在模拟控制器保证原命令已安全终止的情况下，健康盘复位数从 3 降为 0。装上补丁但保持默认参数，或平台无法作出保证，仍复位上行和四条下行。两条路径都会暂停同一 SCSI 主机的普通新 I/O。尚无实机证据说明阵列延迟或掉盘率降低。
+
+**这个结果证明了：** 在给定前提下，补丁的局部准入、超时传播限制、只复位 B、重新验证和失败升级到标准恢复的软件路径按设计工作。
+**这个结果没有证明：** 通用 AHCI 可实际使用该路径；SCSI 整组停发消失；新的读请求不会再次触发 EH；阵列延迟、掉盘率或数据完整性得到改善。它也不能代替芯片手册结论和实机故障注入。
 
 ![原始路径、局部成功、失败回退与读重试限制的位置](figures/eh-timing.svg)
 
@@ -74,7 +77,7 @@ Linux 5.10.276，x86_64，GCC 15.2，QEMU 10.2.1 TCG。两个内核分别使用�
 
 `reset=800f` 的置位位置为 15、0、1、2、3；`reset=0002` 只有第 1 位。`completed=1` 表示原始 ATA 命令的完成回调只执行一次。原始错误 `err=4` 仍是 `AC_ERR_TIMEOUT`，不能据此认定业务读已成功。
 
-**读重试是另一项策略。** 同一模拟设备连续两轮超时，第二轮输入 `retries=1, allowed=5`。原版[保留 1/5](tests/four-disk.log#L43-L79)，只开 `pmp_limit_read_retry` 时[变为 5/5](tests/four-disk.log#L359-L395)，该读不再有剩余 SCSI 重试额度。两轮全量恢复都已发生。若两开关都开且局部条件被拒，本轮[仍是 1/5](tests/four-disk.log#L665-L702)，因为 [0004 会清除本轮的 repeat 判断](patches/0004-local-recovery.patch#L331-L349)。新请求仍可再次触发 EH，提前报错也可能导致阵列降级。
+**读重试是另一项策略。** 同一模拟设备连续两轮超时，第二轮输入 `retries=1, allowed=5`。原版[保留 1/5](tests/four-disk.log#L43-L79)，只开 `pmp_limit_read_retry` 时[变为 5/5](tests/four-disk.log#L359-L395)，该读不再有剩余 SCSI 重试额度。两轮全量恢复都已发生。两开关都打开、局部路径在改动硬件前被拒时，重试限制仍独立生效（`both` 的 `repeat` 轮为 [5/5](tests/four-disk.log#L665-L702)）；若局部路径已操作硬件后失败，[0004 会清除本轮的 repeat 判断](patches/0004-local-recovery.patch#L333-L356)，避免在硬件状态有疑点时提前报告读错误。新请求仍可再次触发 EH，提前报错也可能导致阵列降级。
 
 ## 3. 哪些是模拟结果，哪些需要实机证据
 

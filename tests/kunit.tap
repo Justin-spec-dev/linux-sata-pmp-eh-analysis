@@ -20,7 +20,7 @@ ata0.15: Port Multiplier vendor mismatch '0x0' != '0x1'
 ata0.01: hard resetting link
 ata0.01: reset failed, giving up
 input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
-clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314342a944b, max_idle_ns: 440795331192 ns
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x31435b8bb66, max_idle_ns: 440795298472 ns
 clocksource: Switched to clocksource tsc
 ata0.01: hard resetting link
     ok 10 - pmp_reset_error_test

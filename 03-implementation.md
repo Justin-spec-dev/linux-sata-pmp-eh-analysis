@@ -1,10 +1,12 @@
 # Linux 5.10.276：PMP 单盘读超时的 C 实现与复测
 
-[项目首页](README.md) · [故障分析](01-incident.md) · [设计与实机验收](02-recovery.md) · [完整补丁](patches/) · [KUnit 输出](tests/kunit.tap)
+[项目首页](README.md) · [故障分析](01-incident.md) · [四盘时序对照](04-timing.md) · [设计与实机验收](02-recovery.md) · [完整补丁](patches/) · [KUnit 输出](tests/kunit.tap)
 
-**这组补丁在普通 AHCI 机器上能做什么？** 可以记录原始超时和复位回调，也可以选择提前结束同一设备上已经重试过的读请求。首次超时仍可能复位整个 PMP。只有平台驱动能保证旧 DMA 和迟到完成不再影响任何命令槽时，才允许走局部恢复。
+**先看边界：这是候选实现，不是通用 AHCI 的现成修复。** 不应用补丁、应用后保持默认参数、或打开局部恢复但平台没有通过安全准入，都会继续走标准恢复。普通 AHCI 的 `pmp_fence_read` 回调默认为空；当前没有任何真实控制器获准进入局部恢复。即使局部恢复成功，同一 SCSI 主机的普通新 I/O 仍会停发，自动隔离也未实现。
 
-**当前没有任何真实控制器获准进入局部恢复。** 本次用 KUnit 模拟控制器、PMP 和两块盘，运行内核的错误分析、内部管理命令、复位循环、重新验证和完成路径。12 项测试通过。实机安全性、阵列 I/O 和延迟收益均待验证。
+**补丁实际提供什么？** 可以在开启 trace 后记录原始超时、复位请求和实际回调；可以选择限制同一设备上**已经重试过的读请求**，避免它继续在 60 秒内重复消耗 SCSI 重试次数；还提供带硬件安全前提的局部恢复、验证和失败升级框架。首次超时仍可能复位整个 PMP。
+
+**已经验证到什么程度？** 两块盘的 12 项 KUnit 测试通过，覆盖超时来源、重试窗口、控制器拒绝、PMP 身份、健康盘新错误、复位失败升级和换盘；另用四盘模拟端口对原版与补丁版完成 5 次启动、20 轮超时对照（[完整日志](tests/four-disk.log)）。这些测试用模拟回调替代硬件，没有证明真实 DMA、迟到 FIS、物理复位次数、阵列延迟或数据完整性。
 
 ## 1. 补丁顺序与行为边界
 
@@ -13,12 +15,14 @@
 | 文件 | 改动及入口 | 默认行为 |
 |---|---|---|
 | [0001 · 追踪](patches/0001-trace-pmp-eh.patch) | `libata-eh.c`、`libata-pmp.c`、`include/trace/events/libata.h`、`include/linux/libata.h` | 增加 `libata:ata_pmp_eh`，按需打开 trace |
-| [0002 · 重试限制](patches/0002-limit-read-retry.patch) | 在 SCSI 确认超时时保留来源，按 `ata_device` 记录时间，恢复后决定读重试 | 只记账，`pmp_limit_read_retry=0` |
+| [0002 · 重试限制](patches/0002-limit-read-retry.patch) | 在 SCSI 确认超时时保留来源，按 `ata_device` 记录时间，恢复后决定读重试 | 只记录候选时间，`pmp_limit_read_retry=0` |
 | [0003 · AHCI 检查](patches/0003-ahci-fence.patch) | `libahci.c`、`ahci.h`、`include/linux/libata.h` 增加检查及平台回调 | 平台回调为空，拒绝提前解冻 |
-| [0004 · 单链路恢复](patches/0004-local-recovery.patch) | `libata-pmp.c` 准入与回退，`libata-eh.c` 控制传播和局部重试，两个 libata 头文件声明接口及状态 | `pmp_local_read=0`，保留原恢复顺序 |
+| [0004 · 单链路恢复](patches/0004-local-recovery.patch) | `libata-pmp.c` 准入与回退，`libata-eh.c` 控制传播和局部重试，两个 libata 头文件声明接口及状态 | `pmp_local_read=0`，保留原恢复顺序；未改硬件的准入拒绝不取消读重试限制 |
 | [0005 · KUnit](patches/0005-kunit.patch) | `Kconfig` 和 `libata-pmp-test.c`，通过同一编译单元测试内部函数 | `CONFIG_SATA_PMP_KUNIT_TEST` 默认关闭，要求内建 ATA 和 KUnit |
 
 通用 SCSI 派发、写入、FLUSH、非 PMP 端口和原有的上行复位后全量扫描规则保持原样。结构体布局有变，需用同一份源码和配置重编依赖模块，禁止与原内核二进制模块混用。
+
+<a id="retry"></a>
 
 ## 2. 在哪里识别超时，怎样避免重试过度
 
@@ -46,7 +50,7 @@ static bool pmp_end_read_retry(struct ata_queued_cmd *qc, bool repeat, bool limi
 }
 ```
 
-例如，B 在 `t=0` 超时，恢复后同一读请求重试，`t=45s` 再超时。开关已打开、原请求仍有有限重试额度、本轮恢复成功且复核干净时，记录 `end_retry`，由 [`ata_eh_qc_complete()`](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-eh.c#L1180-L1185) 消耗剩余 SCSI 重试额度并按原错误完成。若第二次是全新读请求，`retries=0`，仍保留重试。设备时间窗可以涵盖不同请求，SCSI 已用重试次数也可能来自其他错误。
+例如，B 在 `t=0` 超时，恢复后同一读请求重试，`t=45s` 再超时。开关已打开、原请求仍有有限重试额度、本轮恢复成功且复核干净时，记录 `end_retry`，清除 libata 给这个 QC 的 `ATA_QCFLAG_RETRY`，由 [`ata_eh_qc_complete()`](https://github.com/gregkh/linux/blob/v5.10.276/drivers/ata/libata-eh.c#L1180-L1185) 将 SCSI 重试计数置为上限并按原错误报告，不再重新派发。若第二次是全新读请求，`retries=0`，仍保留重试。设备时间窗可以涵盖不同请求，SCSI 已用重试次数也可能来自其他错误。
 
 **代价：** 可能更早向上层报告读错误，阵列管理层可能据此降级。此策略不会缩短首次硬件清理，也不会阻止后续新读触发 EH。未实现自动隔离、重建或跨请求禁止派发。
 
@@ -108,7 +112,9 @@ static void pmp_escalate(struct ata_queued_cmd *qc, int rc)
 }
 ```
 
-[调用者](patches/0004-local-recovery.patch#L319-L359)只做一次 autopsy，最后统一交给 `ata_eh_finish()`。局部准入被拒绝或局部恢复失败时，本轮不提前结束读重试。两项开关独立配置；在无适配的 AHCI 上测试重试限制时应保持 `pmp_local_read=0`。
+[调用者](patches/0004-local-recovery.patch#L331-L361)只做一次 autopsy，最后统一交给 `ata_eh_finish()`。**开关独立性：** 平台不支持、没有安全回调或拓扑/参数预检不满足时，准入拒绝没有改动硬件，读重试限制仍可独立生效；一旦局部准备已经操作硬件或局部恢复失败，本轮会取消失败读请求的重试限制，避免在硬件状态有疑点时过早向阵列报告错误。两项开关可独立配置，但都不改变首次标准恢复或 SCSI 的整组停发。
+
+**为什么很多现场不会进入局部恢复？** 首版要求全部 PMP 下行已接 ATA 盘、PMP 通知启用、主机和下行均为最大性能电源策略、没有禁用/限制复位/强制类别的链路，还要平台提供安全终止回调。空端口、ATAPI/ZAC、LPM 非最大性能、缺少 `pmp_fence_read` 等情况都会安全拒绝；这是有意的保守策略，不是已适配所有 AHCI/PMP。
 
 ## 5. 应用、编译与回滚
 
@@ -176,6 +182,7 @@ rmdir "$trace"
 | x86_64、GCC 15.2，`CONFIG_SATA_PMP=y/n` | 两种配置均完成 `drivers/ata/` 编译 |
 | `CONFIG_ATA=m`、`CONFIG_SATA_AHCI=m`、`CONFIG_SATA_PMP=y` | 已生成 `libata.ko`、`libahci.ko`、`ahci.ko`，核对版本、依赖和参数；未加载模块 |
 | QEMU 10.2.1 TCG、内建 KUnit | [12/12 通过](tests/kunit.tap)，[完整测试代码](patches/0005-kunit.patch) |
+| 原版/补丁四盘模拟对照 | 5 次启动、20 轮模拟超时；默认仍全量恢复，模拟平台准入时只命中 `.01`；失败升级见[日志](tests/four-disk.log) |
 
 下表的次数来自模拟回调的计数器和端口位图。场景中有 A、B 两块盘；`.15` 是 PMP 控制口，`.00` 是健康盘 A，`.01` 是故障盘 B。
 
@@ -191,4 +198,6 @@ rmdir "$trace"
 
 两次从干净副本构建测试内核与模块时，GCC 15.2 在未修改的 `scripts/mod/modpost.c:857` 提示丢弃 `const` 限定符，构建成功。
 
-测试直接调用 libata 的恢复函数，用模拟回调代替硬件。没有运行真实 AHCI MMIO、DMA、FIS、磁盘读写、完整 SCSI 重派发和阵列管理。接入具体平台前须核对芯片手册、固件和拓扑，并按[故障注入及验收表](02-recovery.md)逐项验证。
+测试直接调用 libata 的恢复函数，用模拟回调代替硬件。没有运行真实 AHCI MMIO、DMA、FIS、磁盘读写、完整 SCSI 重派发和阵列管理。补充的四盘对照进一步记录了完整 `ata_scsi_cmd_error_handler()` → `sata_pmp_error_handler()` → `ata_eh_finish()` 路径，但完成队列在模拟 `end_eh` 截取，没有发给真实 SCSI 设备。接入具体平台前须核对芯片手册、固件和拓扑，并按[故障注入及验收表](02-recovery.md)逐项验证。
+
+**如果目标是让健康盘不再等待，而不是仅少复位几条链路：** 需改变拓扑（每盘独立 SATA 端口/HBA）或设计 EH 之前的硬件中止路径；本补丁不解决共享 SCSI 主机的停发。实机适配、阵列冗余授权和换盘流程都不在当前交付范围内。

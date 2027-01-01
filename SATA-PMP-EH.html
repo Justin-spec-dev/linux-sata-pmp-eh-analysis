@@ -73,8 +73,9 @@ dialog footer{padding:12px 18px;color:#b0d2de;font-size:13px}
 #C1 h3{margin-top:1.6em}#C2 details{margin:14px 0}#C2 summary{color:#006d60;cursor:pointer;font-weight:700}
 #C1 pre,#C2 pre{white-space:pre;overflow:auto;tab-size:4;line-height:1.6}#C2 details pre{max-height:70vh}
 #C2 a[download]{display:inline-block;margin-top:8px}#C2 [id]{scroll-margin-top:20px}
+#C3 figure{margin:.9em 0}#C3 p{margin:.55em 0}
 </style></head><body>
-<aside><small>LINUX 5.10.276　 /　 LIBATA</small><h1>SATA PMP 单盘超时<br>与阵列恢复</h1><div class="note">点击正文中带上标的链接，查看本地内核版本的源码或文档摘录。图和表在窄屏可横向滑动。</div><nav><h3>上篇 · 故障发生过程</h3><a href="#A1"><b>A1</b><span>一块盘超时，为什么整个阵列都在等？</span></a><a href="#A2"><b>A2</b><span>其他盘何时开始等待？</span></a><a href="#A3"><b>A3</b><span>为什么健康盘也被标记为需要复位？</span></a><a href="#A4"><b>A4</b><span>从复位请求到实际的 COMRESET</span></a><a href="#A5"><b>A5</b><span>为什么上游采用保守恢复？</span></a><a href="#A6"><b>A6</b><span>为什么阵列会长时间卡住，甚至掉盘？</span></a><a href="#A7"><b>A7</b><span>怎样在现场验证这条因果链？</span></a><a href="#A8"><b>A8</b><span>调用路径速查：从 SCSI 到 PMP</span></a><h3>下篇 · 补丁方案与验证</h3><a href="#B1"><b>B1</b><span>如何把复位范围限制在故障盘</span></a><a href="#B2"><b>B2</b><span>第一步：切断同一故障盘反复触发 EH 的循环</span></a><a href="#B3"><b>B3</b><span>第二步：何时允许只复位 B？</span></a><a href="#B4"><b>B4</b><span>补丁应在哪个时点改变决策？</span></a><a href="#B5"><b>B5</b><span>失败路径：隔离、回退和收尾</span></a><a href="#B6"><b>B6</b><span>如何拆分补丁、采集证据？</span></a><a href="#B7"><b>B7</b><span>如何证明原问题得到改善？</span></a><a href="#B8"><b>B8</b><span>验收记录与上线决策</span></a><h3>附录 · 可应用的代码</h3><a href="#C1"><b>C1</b><span>实现与复测</span></a><a href="#C2"><b>C2</b><span>完整补丁与测试记录</span></a></nav></aside>
+<aside><small>LINUX 5.10.276　 /　 LIBATA</small><h1>SATA PMP 单盘超时<br>与阵列恢复</h1><div class="note">点击正文中带上标的链接，查看本地内核版本的源码或文档摘录。图和表在窄屏可横向滑动。</div><nav><h3>上篇 · 故障发生过程</h3><a href="#A1"><b>A1</b><span>一块盘超时，为什么整个阵列都在等？</span></a><a href="#A2"><b>A2</b><span>其他盘何时开始等待？</span></a><a href="#A3"><b>A3</b><span>为什么健康盘也被标记为需要复位？</span></a><a href="#A4"><b>A4</b><span>从复位请求到实际的 COMRESET</span></a><a href="#A5"><b>A5</b><span>为什么上游采用保守恢复？</span></a><a href="#A6"><b>A6</b><span>为什么阵列会长时间卡住，甚至掉盘？</span></a><a href="#A7"><b>A7</b><span>怎样在现场验证这条因果链？</span></a><a href="#A8"><b>A8</b><span>调用路径速查：从 SCSI 到 PMP</span></a><h3>下篇 · 补丁方案与验证</h3><a href="#B1"><b>B1</b><span>如何把复位范围限制在故障盘</span></a><a href="#B2"><b>B2</b><span>第一步：切断同一故障盘反复触发 EH 的循环</span></a><a href="#B3"><b>B3</b><span>第二步：何时允许只复位 B？</span></a><a href="#B4"><b>B4</b><span>补丁应在哪个时点改变决策？</span></a><a href="#B5"><b>B5</b><span>失败路径：隔离、回退和收尾</span></a><a href="#B6"><b>B6</b><span>如何拆分补丁、采集证据？</span></a><a href="#B7"><b>B7</b><span>如何证明原问题得到改善？</span></a><a href="#B8"><b>B8</b><span>验收记录与上线决策</span></a><h3>附录 · 可应用的代码</h3><a href="#C1"><b>C1</b><span>实现与复测</span></a><a href="#C2"><b>C2</b><span>完整补丁与测试记录</span></a><a href="#C3"><b>C3</b><span>原版与补丁版完整时序</span></a></nav></aside>
 <main><article class="s0" id="A1"><div class="tab"><b>A1</b> 故障分析  /  源码依据</div><h2>一块盘超时，为什么整个阵列都在等？</h2><p><strong>故障分析 · Linux 5.10.276</strong>　以标准 AHCI、libata 和 SATA 端口倍增器（Port Multiplier，简称 PMP 或 PM）为例。以下结论来自本地源码；四盘拓扑和 RAID5 写入是教学示例，未使用现场日志。</p>
 <blockquote>
 <p><strong>结论</strong>　一次仍未完成的单盘命令超时，可以先让同一 PMP 下所有盘暂停接收新 I/O，再触发上行链路及各下行链路复位。即使其余三块盘完全健康，依赖它们的阵列请求也可能一起等待。</p>
@@ -520,8 +521,8 @@ dmesg | grep -Ei 'ata[0-9]|ahci|pmp|fbs|md/raid|I/O error'
 </tbody>
 </table>
 <p>字段可叠加其他位，应按位判断。上行的 TIMEOUT 可能从 B 传播而来；单看 <code>.15</code> 的错误掩码，不能认定 PMP 芯片是故障源。</p>
-</article><article class="s1" id="B1"><div class="tab"><b>B1</b> 补丁设计  /  待验证</div><h2>如何把复位范围限制在故障盘</h2><p><strong>补丁设计评审稿 · Linux 5.10.276</strong>　延续<a href="#A1">故障分析</a>的四盘示例。以下“改后”均为满足前提后的设计预期；<a href="#C1">附录列出 5 个补丁及 12 项 KUnit 测试</a>。局部恢复仅在模拟端口验证过，通用 AHCI 仍走标准恢复。</p>
-<blockquote><p><strong>当前实现范围。</strong> 默认只记账。可选策略仅限制已重试过的普通读请求，未实现自动隔离、阵列授权或换盘管理。</p></blockquote><blockquote><p><strong>建议分两步实施。</strong> 先统计并限制同一故障盘反复触发恢复，再针对有硬件依据的组合尝试局部复位。第一步能减少反复停顿；只有第二步成功，才有机会免去首次上行和健康盘复位。</p>
+</article><article class="s1" id="B1"><div class="tab"><b>B1</b> 补丁设计  /  待验证</div><h2>如何把复位范围限制在故障盘</h2><p><strong>补丁设计与验证 · Linux 5.10.276</strong>　延续<a href="#A1">故障分析</a>的四盘示例。以下“改后”均为满足前提后的设计预期；<a href="#C1">附录列出 5 个补丁及 12 项 KUnit 测试</a>。局部恢复仅在模拟端口验证过，通用 AHCI 仍走标准恢复。</p>
+<blockquote><p><strong>当前实现范围。</strong> 默认只编译追踪点，不改变恢复决策；可选策略仅限制已重试过的普通读请求，未实现自动隔离、阵列授权或换盘管理。通用 AHCI 仍走标准恢复，局部复位只在模拟端口验证过。</p></blockquote><blockquote><p><strong>设计路线。</strong> 自动隔离仍是后续目标；当前只交付同一读请求的重试限制和有硬件前提的局部恢复框架。</strong> 先统计并限制同一故障盘反复触发恢复，再针对有硬件依据的组合尝试局部复位。第一步能减少反复停顿；只有第二步成功，才有机会免去首次上行和健康盘复位。</p>
 </blockquote>
 <figure aria-label="图 6：同为 B 盘超时，基线、仅限重试和局部恢复成功三种场景的复位范围"><svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1080 329" lang="zh-CN" role="img">
 <title>图 6 · 同一故障，三种处理方式的首次恢复范围</title>
@@ -971,8 +972,9 @@ ata1.01 seq=42 event=local_done tag=7 rc=0
 <blockquote>
 <p><strong>决策建议</strong>　先交付观测与重试控制。只有实机能证明旧命令已安全终止，并且局部恢复的正反用例都通过，才启用第二步。若要求同组其他盘持续派发，需另行设计 EH 之前的硬件中止路径或改变拓扑。</p>
 </blockquote>
-</article><article id="C1" class="s1"><div class="tab"><b>C1</b>实现与复测</div><h2>单盘读超时的 C 实现与复测</h2><p><strong>这组补丁在普通 AHCI 机器上能做什么？</strong> 可以记录原始超时和复位回调，也可以选择提前结束同一设备上已经重试过的读请求。首次超时仍可能复位整个 PMP。只有平台驱动能保证旧 DMA 和迟到完成不再影响任何命令槽时，才允许走局部恢复。</p>
-<p><strong>当前没有任何真实控制器获准进入局部恢复。</strong> 本次用 KUnit 模拟控制器、PMP 和两块盘，运行内核的错误分析、内部管理命令、复位循环、重新验证和完成路径。12 项测试通过。实机安全性、阵列 I/O 和延迟收益均待验证。</p>
+</article><article id="C1" class="s1"><div class="tab"><b>C1</b>实现与复测</div><h2>单盘读超时的 C 实现与复测</h2><p><strong>先看边界：这是候选实现，不是通用 AHCI 的现成修复。</strong> 不应用补丁、应用后保持默认参数、或打开局部恢复但平台没有通过安全准入，都会继续走标准恢复。普通 AHCI 的 <code>pmp_fence_read</code> 回调默认为空；当前没有任何真实控制器获准进入局部恢复。即使局部恢复成功，同一 SCSI 主机的普通新 I/O 仍会停发，自动隔离也未实现。</p>
+<p><strong>补丁实际提供什么？</strong> 可以在开启 trace 后记录原始超时、复位请求和实际回调；可以选择限制同一设备上<strong>已经重试过的读请求</strong>，避免它继续在 60 秒内重复消耗 SCSI 重试次数；还提供带硬件安全前提的局部恢复、验证和失败升级框架。首次超时仍可能复位整个 PMP。</p>
+<p><strong>已经验证到什么程度？</strong> 两块盘的 12 项 KUnit 测试通过，覆盖超时来源、重试窗口、控制器拒绝、PMP 身份、健康盘新错误、复位失败升级和换盘；另用四盘模拟端口对原版与补丁版完成 5 次启动、20 轮超时对照（<a href="https://github.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/blob/main/tests/four-disk.log">完整日志</a>）。这些测试用模拟回调替代硬件，没有证明真实 DMA、迟到 FIS、物理复位次数、阵列延迟或数据完整性。</p>
 <h3>1. 补丁顺序与行为边界</h3>
 <p>按编号顺序应用。每个文件都是含上下文的 Git 补丁，<code>-</code> 标出原代码，<code>+</code> 标出新代码。只想采集现场证据时，可单独应用 0001。</p>
 <table>
@@ -992,7 +994,7 @@ ata1.01 seq=42 event=local_done tag=7 rc=0
 <tr>
 <td><a href="#diff0002">0002 · 重试限制</a></td>
 <td>在 SCSI 确认超时时保留来源，按 <code>ata_device</code> 记录时间，恢复后决定读重试</td>
-<td>只记账，<code>pmp_limit_read_retry=0</code></td>
+<td>只记录候选时间，<code>pmp_limit_read_retry=0</code></td>
 </tr>
 <tr>
 <td><a href="#diff0003">0003 · AHCI 检查</a></td>
@@ -1002,7 +1004,7 @@ ata1.01 seq=42 event=local_done tag=7 rc=0
 <tr>
 <td><a href="#diff0004">0004 · 单链路恢复</a></td>
 <td><code>libata-pmp.c</code> 准入与回退，<code>libata-eh.c</code> 控制传播和局部重试，两个 libata 头文件声明接口及状态</td>
-<td><code>pmp_local_read=0</code>，保留原恢复顺序</td>
+<td><code>pmp_local_read=0</code>，保留原恢复顺序；未改硬件的准入拒绝不取消读重试限制</td>
 </tr>
 <tr>
 <td><a href="#diff0005">0005 · KUnit</a></td>
@@ -1012,6 +1014,7 @@ ata1.01 seq=42 event=local_done tag=7 rc=0
 </tbody>
 </table>
 <p>通用 SCSI 派发、写入、FLUSH、非 PMP 端口和原有的上行复位后全量扫描规则保持原样。结构体布局有变，需用同一份源码和配置重编依赖模块，禁止与原内核二进制模块混用。</p>
+<p><a id="retry"></a></p>
 <h3>2. 在哪里识别超时，怎样避免重试过度</h3>
 <p><a href="#C1" data-cite="B4-1" title="查看 drivers/ata/libata-eh.c  ·  L604–638">原始代码<sup>源码</sup></a>在 <code>ap-&gt;lock</code> 下查找仍活动且尚未失败的 QC，标记 <code>AC_ERR_TIMEOUT</code> 和 <code>ATA_QCFLAG_FAILED</code>。fast-drain 也可能设置超时位。仅依据最后的错误掩码，无法判定哪条命令先超时。</p>
 <p><a href="#diff0002">新增来源标记</a>只在 SCSI 工作队列有一条命令、原 QC 无其他错误、端口此前没有冻结或待处理 EH 时设置。冻结动作保留。在 <code>sata_pmp_error_handler()</code> 进入错误分析之前，<a href="#diff0002"><code>pmp_single_read()</code></a> 再核对：</p>
@@ -1032,7 +1035,7 @@ ata1.01 seq=42 event=local_done tag=7 rc=0
 &#9;return true;
 }
 </code></pre>
-<p>例如，B 在 <code>t=0</code> 超时，恢复后同一读请求重试，<code>t=45s</code> 再超时。开关已打开、原请求仍有有限重试额度、本轮恢复成功且复核干净时，记录 <code>end_retry</code>，由 <a href="#C1" data-cite="C1-1" title="查看 drivers/ata/libata-eh.c  ·  L1180–1185"><code>ata_eh_qc_complete()</code><sup>源码</sup></a> 消耗剩余 SCSI 重试额度并按原错误完成。若第二次是全新读请求，<code>retries=0</code>，仍保留重试。设备时间窗可以涵盖不同请求，SCSI 已用重试次数也可能来自其他错误。</p>
+<p>例如，B 在 <code>t=0</code> 超时，恢复后同一读请求重试，<code>t=45s</code> 再超时。开关已打开、原请求仍有有限重试额度、本轮恢复成功且复核干净时，记录 <code>end_retry</code>，清除 libata 给这个 QC 的 <code>ATA_QCFLAG_RETRY</code>，由 <a href="#C1" data-cite="C1-1" title="查看 drivers/ata/libata-eh.c  ·  L1180–1185"><code>ata_eh_qc_complete()</code><sup>源码</sup></a> 将 SCSI 重试计数置为上限并按原错误报告，不再重新派发。若第二次是全新读请求，<code>retries=0</code>，仍保留重试。设备时间窗可以涵盖不同请求，SCSI 已用重试次数也可能来自其他错误。</p>
 <p><strong>代价：</strong> 可能更早向上层报告读错误，阵列管理层可能据此降级。此策略不会缩短首次硬件清理，也不会阻止后续新读触发 EH。未实现自动隔离、重建或跨请求禁止派发。</p>
 <h3>3. 控制器先证明安全，才允许内部命令</h3>
 <p><a href="#C1" data-cite="B4-2" title="查看 drivers/ata/libahci.c  ·  L2086–2115">原版 <code>ahci_error_handler()</code><sup>源码</sup></a> 对冻结端口直接进入 PMP EH。新路径增加两个 <code>ata_port_operations</code> 回调：<code>pmp_quiesce(qc)</code> 可在锁外睡眠，<code>pmp_ready(ap)</code> 在 <code>ap-&gt;lock</code> 下执行，只做非阻塞检查。</p>
@@ -1081,7 +1084,8 @@ return hpriv-&gt;pmp_fence_read(qc);
 &#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;fallback&quot;, qc-&gt;tag, rc);
 }
 </code></pre>
-<p><a href="#diff0004">调用者</a>只做一次 autopsy，最后统一交给 <code>ata_eh_finish()</code>。局部准入被拒绝或局部恢复失败时，本轮不提前结束读重试。两项开关独立配置；在无适配的 AHCI 上测试重试限制时应保持 <code>pmp_local_read=0</code>。</p>
+<p><a href="#diff0004">调用者</a>只做一次 autopsy，最后统一交给 <code>ata_eh_finish()</code>。<strong>开关独立性：</strong> 平台不支持、没有安全回调或拓扑/参数预检不满足时，准入拒绝没有改动硬件，读重试限制仍可独立生效；一旦局部准备已经操作硬件或局部恢复失败，本轮会取消失败读请求的重试限制，避免在硬件状态有疑点时过早向阵列报告错误。两项开关可独立配置，但都不改变首次标准恢复或 SCSI 的整组停发。</p>
+<p><strong>为什么很多现场不会进入局部恢复？</strong> 首版要求全部 PMP 下行已接 ATA 盘、PMP 通知启用、主机和下行均为最大性能电源策略、没有禁用/限制复位/强制类别的链路，还要平台提供安全终止回调。空端口、ATAPI/ZAC、LPM 非最大性能、缺少 <code>pmp_fence_read</code> 等情况都会安全拒绝；这是有意的保守策略，不是已适配所有 AHCI/PMP。</p>
 <h3>5. 应用、编译与回滚</h3>
 <p>在本仓库根目录执行。以下例子假定旁边有干净的 <code>linux-5.10.276</code> 源码目录。需要 Git、Python 3、常规内核构建环境和 <code>qemu-system-x86_64</code>。在新建副本中操作，任何一步失败即停止。</p>
 <pre><code class="language-bash">set -eu
@@ -1172,6 +1176,10 @@ rmdir &quot;$trace&quot;
 <td>QEMU 10.2.1 TCG、内建 KUnit</td>
 <td><a href="#tap">12/12 通过</a>，<a href="#diff0005">完整测试代码</a></td>
 </tr>
+<tr>
+<td>原版/补丁四盘模拟对照</td>
+<td>5 次启动、20 轮模拟超时；默认仍全量恢复，模拟平台准入时只命中 <code>.01</code>；失败升级见<a href="https://github.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/blob/main/tests/four-disk.log">日志</a></td>
+</tr>
 </tbody>
 </table>
 <p>下表的次数来自模拟回调的计数器和端口位图。场景中有 A、B 两块盘；<code>.15</code> 是 PMP 控制口，<code>.00</code> 是健康盘 A，<code>.01</code> 是故障盘 B。</p>
@@ -1207,7 +1215,8 @@ rmdir &quot;$trace&quot;
 </table>
 <p>其他 7 项覆盖超时来源、60 秒边界、挂起事件、控制器复核、PMP 身份、健康盘新错误和换盘。日志中的 <code>failed to read SCR</code>、<code>reset failed</code> 和身份不符是这些场景的预期输出。<code>ATA_EHI_QUIET</code> 可抑制部分复位日志，不能通过数 <code>hard resetting link</code> 行来推算复位次数。</p>
 <p>两次从干净副本构建测试内核与模块时，GCC 15.2 在未修改的 <code>scripts/mod/modpost.c:857</code> 提示丢弃 <code>const</code> 限定符，构建成功。</p>
-<p>测试直接调用 libata 的恢复函数，用模拟回调代替硬件。没有运行真实 AHCI MMIO、DMA、FIS、磁盘读写、完整 SCSI 重派发和阵列管理。接入具体平台前须核对芯片手册、固件和拓扑，并按<a href="#B7">故障注入及验收表</a>逐项验证。</p>
+<p>测试直接调用 libata 的恢复函数，用模拟回调代替硬件。没有运行真实 AHCI MMIO、DMA、FIS、磁盘读写、完整 SCSI 重派发和阵列管理。补充的四盘对照进一步记录了完整 <code>ata_scsi_cmd_error_handler()</code> → <code>sata_pmp_error_handler()</code> → <code>ata_eh_finish()</code> 路径，但完成队列在模拟 <code>end_eh</code> 截取，没有发给真实 SCSI 设备。接入具体平台前须核对芯片手册、固件和拓扑，并按<a href="#B7">故障注入及验收表</a>逐项验证。</p>
+<p><strong>如果目标是让健康盘不再等待，而不是仅少复位几条链路：</strong> 需改变拓扑（每盘独立 SATA 端口/HBA）或设计 EH 之前的硬件中止路径；本补丁不解决共享 SCSI 主机的停发。实机适配、阵列冗余授权和换盘流程都不在当前交付范围内。</p>
 <template id="srcC1-1" data-file="drivers/ata/libata-eh.c  ·  L1180–1185">1180   void ata_eh_qc_complete(struct ata_queued_cmd *qc)
 1181   {
 1182       struct scsi_cmnd *scmd = qc-&gt;scsicmd;
@@ -1778,7 +1787,7 @@ index a3fe8e4..e78b62b 100644
  &#9;void (*error_handler)(struct ata_port *ap);
  &#9;void (*lost_interrupt)(struct ata_port *ap);
  &#9;void (*post_internal_cmd)(struct ata_queued_cmd *qc);
-</code></pre></details><details id="diff0004"><summary>0004-local-recovery.patch</summary><a href="#" download="0004-local-recovery.patch">下载此补丁</a><pre><code>From 174deb79b6c978fbd3915f70b6a7a3b8e9944269 Mon Sep 17 00:00:00 2001
+</code></pre></details><details id="diff0004"><summary>0004-local-recovery.patch</summary><a href="#" download="0004-local-recovery.patch">下载此补丁</a><pre><code>From b394fc6a250a42da63750a57003c27ba2e75a8a0 Mon Sep 17 00:00:00 2001
 From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
 Date: Fri, 1 Jan 2027 11:13:59 +0800
 Subject: [PATCH 4/5] ata: try one fenced PMP link recovery before escalating
@@ -1786,11 +1795,11 @@ Subject: [PATCH 4/5] ata: try one fenced PMP link recovery before escalating
 
 Make local recovery opt-in and require a fully populated ATA topology. Qualify the controller before thaw, verify management commands, retain all independent errors, and leave fallback and QC completion to existing EH.
 ---
- drivers/ata/libata-eh.c  |  47 +++++++---
- drivers/ata/libata-pmp.c | 190 ++++++++++++++++++++++++++++++++++++++-
+ drivers/ata/libata-eh.c  |  47 ++++++++--
+ drivers/ata/libata-pmp.c | 195 ++++++++++++++++++++++++++++++++++++++-
  drivers/ata/libata.h     |   1 +
  include/linux/libata.h   |   1 +
- 4 files changed, 228 insertions(+), 11 deletions(-)
+ 4 files changed, 233 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/ata/libata-eh.c b/drivers/ata/libata-eh.c
 index bc696f5..6895cfc 100644
@@ -1914,7 +1923,7 @@ index bc696f5..6895cfc 100644
  &#9;&#9;if (dev)
  &#9;&#9;&#9;ata_eh_handle_dev_fail(dev, rc);
 diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
-index 7c4ce28..d3ef227 100644
+index 7c4ce28..b28795a 100644
 --- a/drivers/ata/libata-pmp.c
 +++ b/drivers/ata/libata-pmp.c
 @@ -23,6 +23,11 @@ module_param(pmp_limit_read_retry, bool, 0444);
@@ -2104,14 +2113,19 @@ index 7c4ce28..d3ef227 100644
  &#9;unsigned long flags;
  &#9;u64 stamp = 0;
  &#9;int rc;
-@@ -1263,9 +1429,31 @@ void sata_pmp_error_handler(struct ata_port *ap)
+@@ -1263,9 +1429,36 @@ void sata_pmp_error_handler(struct ata_port *ap)
  &#9;&#9;spin_unlock_irqrestore(ap-&gt;lock, flags);
  &#9;}
 &#32;
 +&#9;if (qc &amp;&amp; pmp_local_read) {
 +&#9;&#9;rc = pmp_prepare_local(qc);
 +&#9;&#9;if (rc) {
-+&#9;&#9;&#9;repeat = false;
++&#9;&#9;&#9;/*
++&#9;&#9;&#9; * Hardware-changing failures cancel this round&#x27;s retry
++&#9;&#9;&#9; * policy; refusals before any change remain independent.
++&#9;&#9;&#9; */
++&#9;&#9;&#9;if (ap-&gt;link.eh_context.i.action)
++&#9;&#9;&#9;&#9;repeat = false;
 +&#9;&#9;&#9;trace_ata_pmp_eh(qc-&gt;dev-&gt;link, &quot;local_denied&quot;, qc-&gt;tag, rc);
 +&#9;&#9;} else {
 +&#9;&#9;&#9;local = true;
@@ -2161,7 +2175,7 @@ index e78b62b..31dd838 100644
  &#9;int&#9;&#9;&#9;tries[ATA_MAX_DEVICES];
  &#9;int&#9;&#9;&#9;cmd_timeout_idx[ATA_MAX_DEVICES]
  &#9;&#9;&#9;&#9;&#9;       [ATA_EH_CMD_TIMEOUT_TABLE_SIZE];
-</code></pre></details><details id="diff0005"><summary>0005-kunit.patch</summary><a href="#" download="0005-kunit.patch">下载此补丁</a><pre><code>From ed14e578c130ae84da4817d348c6d34e433402d5 Mon Sep 17 00:00:00 2001
+</code></pre></details><details id="diff0005"><summary>0005-kunit.patch</summary><a href="#" download="0005-kunit.patch">下载此补丁</a><pre><code>From c6bbdae315dfa23ef2fa0769f7a695bd5b7510f1 Mon Sep 17 00:00:00 2001
 From: Justin-spec-dev &lt;Justin-spec-dev@users.noreply.github.com&gt;
 Date: Fri, 1 Jan 2027 11:18:24 +0800
 Subject: [PATCH 5/5] ata: exercise PMP timeout decisions with a two-disk KUnit
@@ -2699,10 +2713,10 @@ index 0000000..e8240a8
 +};
 +kunit_test_suite(pmp_suite);
 diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
-index d3ef227..9a9dc15 100644
+index b28795a..fea0b92 100644
 --- a/drivers/ata/libata-pmp.c
 +++ b/drivers/ata/libata-pmp.c
-@@ -1470,3 +1470,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
+@@ -1475,3 +1475,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
  EXPORT_SYMBOL_GPL(sata_pmp_port_ops);
  EXPORT_SYMBOL_GPL(sata_pmp_qc_defer_cmd_switch);
  EXPORT_SYMBOL_GPL(sata_pmp_error_handler);
@@ -2732,7 +2746,7 @@ ata0.15: Port Multiplier vendor mismatch &#x27;0x0&#x27; != &#x27;0x1&#x27;
 ata0.01: hard resetting link
 ata0.01: reset failed, giving up
 input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
-clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314342a944b, max_idle_ns: 440795331192 ns
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x31435b8bb66, max_idle_ns: 440795298472 ns
 clocksource: Switched to clocksource tsc
 ata0.01: hard resetting link
     ok 10 - pmp_reset_error_test
@@ -2830,7 +2844,85 @@ if __name__ == &quot;__main__&quot;:
     else:
         with tempfile.TemporaryDirectory(prefix=&quot;pmp-kunit-&quot;) as tmp:
             test(build(args.source.resolve(), Path(tmp).resolve(), args.j))
-</code></pre></details></article></main>
+</code></pre></details></article><article id="C3" class="s1"><div class="tab"><b>C3</b>原版与补丁版时序</div><h2>四盘单盘超时：复位范围对照</h2><p><strong>结论：</strong>在模拟控制器保证原命令已安全终止的前提下，健康盘复位数从 3 降为 0；默认参数、未适配平台或局部失败仍走标准恢复。两条路径都会暂停同一 SCSI 主机的普通新 I/O；尚无实机 DMA、迟到 FIS、阵列延迟或掉盘率数据。</p><p>完整说明、复测命令和日志见 GitHub 仓库的 <a href="https://github.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/blob/main/04-timing.md">04-timing.md</a> 与 <a href="https://github.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/blob/main/04-eh-timing.pdf">04-eh-timing.pdf</a>；原始启动记录见 <a href="https://github.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/blob/main/tests/four-disk.log">tests/four-disk.log</a>。</p><figure aria-label="原版与补丁版四盘 PMP 读超时时序对照"><svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 1320 1570" width="1320" height="1570" lang="zh-CN">
+<title>四盘 PMP 原版与补丁版完整时序对照</title>
+<g font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="0" y="0" width="1320" height="1570" rx="0" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1320" height="160" rx="0" fill="#102F45"/>
+<text x="50" y="43" font-size="20" font-weight="700" fill="#A7E7D9">LINUX 5.10.276    /    LIBATA    /    四盘 PMP 读超时</text>
+<text x="50" y="99" font-size="43" font-weight="700" fill="#FFFFFF">B 盘一次超时，哪些链路会被复位？</text>
+<text x="50" y="136" font-size="21" font-weight="400" fill="#D8E6EF">上行 .15 连接 PMP；下行 .00 / .01 / .02 / .03 对应 A / B / C / D。自上而下读，间距不表示耗时。</text>
+<rect x="50" y="184" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="198" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="236" font-size="26" font-weight="700" fill="#175C88">01</text>
+<text x="150" y="220" font-size="25" font-weight="700" fill="#102F45">B 的普通读命令没有按时返回</text>
+<text x="150" y="252" font-size="21" font-weight="400" fill="#466478">命令到期后中止未成功，SCSI 把它交给错误恢复线程。这里假定只有 B 的命令仍在途。</text>
+<rect x="50" y="279" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="293" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="331" font-size="26" font-weight="700" fill="#175C88">02</text>
+<text x="150" y="315" font-size="25" font-weight="700" fill="#102F45">SCSI 进入 SHOST_RECOVERY，四盘暂停接收普通新请求</text>
+<text x="150" y="347" font-size="21" font-weight="400" fill="#466478">此时 A、C、D 的新请求就会等待。先前已经发出的命令仍可能完成。两条路径都保留这一步。</text>
+<rect x="50" y="374" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="388" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="426" font-size="26" font-weight="700" fill="#175C88">03</text>
+<text x="150" y="410" font-size="25" font-weight="700" fill="#102F45">libata 确认 B 的命令仍活动，冻结共享 ATA 端口</text>
+<text x="150" y="442" font-size="21" font-weight="400" fill="#466478">标记 TIMEOUT、FAILED，冻结端口。真实 AHCI 会屏蔽端口中断；此时仍不能确认旧 DMA 已停止。</text>
+<text x="340" y="490" font-size="24" font-weight="700" fill="#466478">↓</text>
+<rect x="50" y="504" width="598" height="91" rx="12" fill="#175C88"/>
+<text x="72" y="541" font-size="26" font-weight="700" fill="#FFFFFF">原版 / 补丁默认 / 安全检查未通过</text>
+<text x="72" y="574" font-size="21" font-weight="400" fill="#FFFFFF">没有平台保证时，通用 AHCI 仍走此路。</text>
+<text x="962" y="490" font-size="24" font-weight="700" fill="#466478">↓</text>
+<rect x="672" y="504" width="598" height="91" rx="12" fill="#096658"/>
+<text x="694" y="541" font-size="26" font-weight="700" fill="#FFFFFF">补丁开启局部恢复，模拟安全检查通过</text>
+<text x="694" y="574" font-size="21" font-weight="400" fill="#FFFFFF">仅在测试中模拟成功，尚无实机适配。</text>
+<rect x="50" y="606" width="598" height="150" rx="12" fill="#EFF5FB"/>
+<text x="72" y="642" font-size="24" font-weight="700" fill="#175C88">04   保持冻结，进行错误分析</text>
+<text x="72" y="676" font-size="21" font-weight="400" fill="#193A51">冻结时下行 SCR 读取失败，健康盘也被标记</text>
+<text x="72" y="706" font-size="21" font-weight="400" fill="#193A51">需要探测和复位。共享冻结与 B 的超时上报</text>
+<text x="72" y="737" font-size="21" font-weight="400" fill="#193A51">都能使上行 .15 进入复位路径。</text>
+<rect x="672" y="606" width="598" height="150" rx="12" fill="#E8F6F1"/>
+<text x="694" y="642" font-size="24" font-weight="700" fill="#096658">04   错误分析前先核对硬件状态</text>
+<text x="694" y="676" font-size="21" font-weight="400" fill="#193A51">确认只有一条读超时。平台保证旧 DMA 与迟到</text>
+<text x="694" y="706" font-size="21" font-weight="400" fill="#193A51">FIS 不再影响命令槽后，解冻以执行内部命令，</text>
+<text x="694" y="737" font-size="21" font-weight="400" fill="#193A51">检查 PMP 身份、链路及通知。SCSI 仍停发。</text>
+<rect x="50" y="766" width="598" height="150" rx="12" fill="#EFF5FB"/>
+<text x="72" y="802" font-size="24" font-weight="700" fill="#175C88">05   先复位上行，再扫描所有下行</text>
+<text x="72" y="836" font-size="21" font-weight="400" fill="#193A51">上行复位后，原 SError 无法可靠指示哪些盘</text>
+<text x="72" y="866" font-size="21" font-weight="400" fill="#193A51">发生变化。内核重新验证 PMP，关闭通知，</text>
+<text x="72" y="897" font-size="21" font-weight="400" fill="#193A51">逐条复位四条下行链路。</text>
+<rect x="672" y="766" width="598" height="150" rx="12" fill="#E8F6F1"/>
+<text x="694" y="802" font-size="24" font-weight="700" fill="#096658">05   保留 B 的错误，只复位 B</text>
+<text x="694" y="836" font-size="21" font-weight="400" fill="#193A51">这一次纯超时不再复制到上行。确认只有 B</text>
+<text x="694" y="866" font-size="21" font-weight="400" fill="#193A51">需要复位，临时关闭通知，尝试一次下行恢复。</text>
+<text x="694" y="897" font-size="21" font-weight="400" fill="#193A51">必要时追加软复位，仍然只针对 B。</text>
+<rect x="50" y="926" width="598" height="148" rx="12" fill="#E0EDF8"/>
+<text x="72" y="959" font-size="21" font-weight="700" fill="#175C88">06   模拟硬复位回调顺序</text>
+<text x="72" y="994" font-size="26" font-weight="700" fill="#175C88">.15 → .00 → .01 → .02 → .03</text>
+<text x="72" y="1027" font-size="23" font-weight="700" fill="#193A51">5 条链路复位，3 块健康盘受影响</text>
+<text x="72" y="1056" font-size="21" font-weight="400" fill="#193A51">重新识别 A、B、C、D，设置模式并恢复通知。</text>
+<rect x="672" y="926" width="598" height="148" rx="12" fill="#D4F0E7"/>
+<text x="694" y="959" font-size="21" font-weight="700" fill="#096658">06   模拟硬复位回调顺序</text>
+<text x="694" y="994" font-size="26" font-weight="700" fill="#096658">.01</text>
+<text x="694" y="1027" font-size="23" font-weight="700" fill="#193A51">1 条链路复位，0 块健康盘受复位影响</text>
+<text x="694" y="1056" font-size="21" font-weight="400" fill="#193A51">只重新识别 B、设置模式，恢复通知并复查。</text>
+<text x="340" y="1100" font-size="24" font-weight="700" fill="#466478">↓</text>
+<text x="962" y="1100" font-size="24" font-weight="700" fill="#466478">↓</text>
+<rect x="50" y="1110" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="1124" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="1162" font-size="26" font-weight="700" fill="#175C88">07</text>
+<text x="150" y="1146" font-size="25" font-weight="700" fill="#102F45">统一收尾，SCSI 退出恢复后重新派发</text>
+<text x="150" y="1178" font-size="21" font-weight="400" fill="#466478">ata_eh_finish() 处理原命令，SCSI 决定重试或报错。健康盘即使免于复位，也要等共享主机重新放行。</text>
+<rect x="50" y="1212" width="1220" height="122" rx="12" fill="#FFF0E7"/>
+<text x="72" y="1248" font-size="24" font-weight="700" fill="#973A22">如果第 05 步局部复位失败：重新冻结，升级为标准恢复</text>
+<text x="72" y="1286" font-size="25" font-weight="700" fill="#973A22">.01 失败 → .15 → .00 → .01 → .02 → .03</text>
+<text x="72" y="1317" font-size="20" font-weight="400" fill="#973A22">模拟中 B 首次硬复位失败，随后标准恢复成功，共 6 次硬复位回调，原命令只完成一次。失败时可能更慢。</text>
+<rect x="50" y="1350" width="1220" height="98" rx="12" fill="#F0F4F7"/>
+<text x="72" y="1386" font-size="23" font-weight="700" fill="#102F45">只开读重试限制：在第 07 步前决定是否耗尽原请求的剩余重试次数</text>
+<text x="72" y="1421" font-size="20" font-weight="400" fill="#466478">同盘 60 秒内再次超时、当前读请求已重试且本轮恢复成功等条件满足时生效。本轮全组复位已经发生。</text>
+<text x="50" y="1494" font-size="20" font-weight="400" fill="#466478">证据范围   /   QEMU + KUnit，模拟四盘。复位回调及设备识别顺序来自日志，SCSI 停发和重启依据源码。</text>
+<text x="50" y="1528" font-size="20" font-weight="400" fill="#466478">每次成功的硬复位尝试均模拟追加一次软复位。未测量实机耗时、DMA、迟到 FIS、阵列掉盘或数据完整性。</text>
+</g></svg>
+</figure></article></main>
 <dialog aria-labelledby="file"><header><b id="file"></b><button type="button">关闭</button></header><pre tabindex="0"></pre><footer>Linux 5.10.276　·　随本文内嵌的节选，行号与本地源码一致</footer></dialog>
 <template id="srcA1-1" data-file="drivers/ata/libata-scsi.c  ·  L4300–4318">4300   int ata_scsi_add_hosts(struct ata_host *host, struct scsi_host_template *sht)
 4301   {

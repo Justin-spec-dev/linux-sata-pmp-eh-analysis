@@ -50,7 +50,7 @@ def check(log, local, limit):
             order.insert(0, "H.01")
         actual = re.findall(r"AB ([HS]\.\d\d) rc=", events)
         ids = re.findall(r"AB ID\.(\d\d)", events)
-        retries = "5" if limit and not local and name == "repeat" else previous
+        retries = "5" if limit and name == "repeat" else previous
         if (actual != order or ids != (["01"] if one else ["00", "01", "02", "03"])
                 or f"completed=1 retries_out={retries}/5" not in result
                 or ("AB mock_fence=" in events) != local

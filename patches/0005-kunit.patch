@@ -1,4 +1,4 @@
-From ed14e578c130ae84da4817d348c6d34e433402d5 Mon Sep 17 00:00:00 2001
+From c6bbdae315dfa23ef2fa0769f7a695bd5b7510f1 Mon Sep 17 00:00:00 2001
 From: Justin-spec-dev <Justin-spec-dev@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 11:18:24 +0800
 Subject: [PATCH 5/5] ata: exercise PMP timeout decisions with a two-disk KUnit
@@ -536,10 +536,10 @@ index 0000000..e8240a8
 +};
 +kunit_test_suite(pmp_suite);
 diff --git a/drivers/ata/libata-pmp.c b/drivers/ata/libata-pmp.c
-index d3ef227..9a9dc15 100644
+index b28795a..fea0b92 100644
 --- a/drivers/ata/libata-pmp.c
 +++ b/drivers/ata/libata-pmp.c
-@@ -1470,3 +1470,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
+@@ -1475,3 +1475,7 @@ void sata_pmp_error_handler(struct ata_port *ap)
  EXPORT_SYMBOL_GPL(sata_pmp_port_ops);
  EXPORT_SYMBOL_GPL(sata_pmp_qc_defer_cmd_switch);
  EXPORT_SYMBOL_GPL(sata_pmp_error_handler);
