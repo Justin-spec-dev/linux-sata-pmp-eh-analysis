@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 1320 1570" width="1320" height="1570" lang="zh-CN">
+<title>四盘 PMP 原版与补丁版完整时序对照</title>
+<g font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="0" y="0" width="1320" height="1570" rx="0" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1320" height="160" rx="0" fill="#102F45"/>
+<text x="50" y="43" font-size="20" font-weight="700" fill="#A7E7D9">LINUX 5.10.276    /    LIBATA    /    四盘 PMP 读超时</text>
+<text x="50" y="99" font-size="43" font-weight="700" fill="#FFFFFF">B 盘一次超时，哪些链路会被复位？</text>
+<text x="50" y="136" font-size="21" font-weight="400" fill="#D8E6EF">上行 .15 连接 PMP；下行 .00 / .01 / .02 / .03 对应 A / B / C / D。自上而下读，间距不表示耗时。</text>
+<rect x="50" y="184" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="198" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="236" font-size="26" font-weight="700" fill="#175C88">01</text>
+<text x="150" y="220" font-size="25" font-weight="700" fill="#102F45">B 的普通读命令没有按时返回</text>
+<text x="150" y="252" font-size="21" font-weight="400" fill="#466478">命令到期后中止未成功，SCSI 把它交给错误恢复线程。这里假定只有 B 的命令仍在途。</text>
+<rect x="50" y="279" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="293" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="331" font-size="26" font-weight="700" fill="#175C88">02</text>
+<text x="150" y="315" font-size="25" font-weight="700" fill="#102F45">SCSI 进入 SHOST_RECOVERY，四盘暂停接收普通新请求</text>
+<text x="150" y="347" font-size="21" font-weight="400" fill="#466478">此时 A、C、D 的新请求就会等待。先前已经发出的命令仍可能完成。两条路径都保留这一步。</text>
+<rect x="50" y="374" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="388" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="426" font-size="26" font-weight="700" fill="#175C88">03</text>
+<text x="150" y="410" font-size="25" font-weight="700" fill="#102F45">libata 确认 B 的命令仍活动，冻结共享 ATA 端口</text>
+<text x="150" y="442" font-size="21" font-weight="400" fill="#466478">标记 TIMEOUT、FAILED，冻结端口。真实 AHCI 会屏蔽端口中断；此时仍不能确认旧 DMA 已停止。</text>
+<text x="340" y="490" font-size="24" font-weight="700" fill="#466478">↓</text>
+<rect x="50" y="504" width="598" height="91" rx="12" fill="#175C88"/>
+<text x="72" y="541" font-size="26" font-weight="700" fill="#FFFFFF">原版 / 补丁默认 / 安全检查未通过</text>
+<text x="72" y="574" font-size="21" font-weight="400" fill="#FFFFFF">没有平台保证时，通用 AHCI 仍走此路。</text>
+<text x="962" y="490" font-size="24" font-weight="700" fill="#466478">↓</text>
+<rect x="672" y="504" width="598" height="91" rx="12" fill="#096658"/>
+<text x="694" y="541" font-size="26" font-weight="700" fill="#FFFFFF">补丁开启局部恢复，模拟安全检查通过</text>
+<text x="694" y="574" font-size="21" font-weight="400" fill="#FFFFFF">仅在测试中模拟成功，尚无实机适配。</text>
+<rect x="50" y="606" width="598" height="150" rx="12" fill="#EFF5FB"/>
+<text x="72" y="642" font-size="24" font-weight="700" fill="#175C88">04   保持冻结，进行错误分析</text>
+<text x="72" y="676" font-size="21" font-weight="400" fill="#193A51">冻结时下行 SCR 读取失败，健康盘也被标记</text>
+<text x="72" y="706" font-size="21" font-weight="400" fill="#193A51">需要探测和复位。共享冻结与 B 的超时上报</text>
+<text x="72" y="737" font-size="21" font-weight="400" fill="#193A51">都能使上行 .15 进入复位路径。</text>
+<rect x="672" y="606" width="598" height="150" rx="12" fill="#E8F6F1"/>
+<text x="694" y="642" font-size="24" font-weight="700" fill="#096658">04   错误分析前先核对硬件状态</text>
+<text x="694" y="676" font-size="21" font-weight="400" fill="#193A51">确认只有一条读超时。平台保证旧 DMA 与迟到</text>
+<text x="694" y="706" font-size="21" font-weight="400" fill="#193A51">FIS 不再影响命令槽后，解冻以执行内部命令，</text>
+<text x="694" y="737" font-size="21" font-weight="400" fill="#193A51">检查 PMP 身份、链路及通知。SCSI 仍停发。</text>
+<rect x="50" y="766" width="598" height="150" rx="12" fill="#EFF5FB"/>
+<text x="72" y="802" font-size="24" font-weight="700" fill="#175C88">05   先复位上行，再扫描所有下行</text>
+<text x="72" y="836" font-size="21" font-weight="400" fill="#193A51">上行复位后，原 SError 无法可靠指示哪些盘</text>
+<text x="72" y="866" font-size="21" font-weight="400" fill="#193A51">发生变化。内核重新验证 PMP，关闭通知，</text>
+<text x="72" y="897" font-size="21" font-weight="400" fill="#193A51">逐条复位四条下行链路。</text>
+<rect x="672" y="766" width="598" height="150" rx="12" fill="#E8F6F1"/>
+<text x="694" y="802" font-size="24" font-weight="700" fill="#096658">05   保留 B 的错误，只复位 B</text>
+<text x="694" y="836" font-size="21" font-weight="400" fill="#193A51">这一次纯超时不再复制到上行。确认只有 B</text>
+<text x="694" y="866" font-size="21" font-weight="400" fill="#193A51">需要复位，临时关闭通知，尝试一次下行恢复。</text>
+<text x="694" y="897" font-size="21" font-weight="400" fill="#193A51">必要时追加软复位，仍然只针对 B。</text>
+<rect x="50" y="926" width="598" height="148" rx="12" fill="#E0EDF8"/>
+<text x="72" y="959" font-size="21" font-weight="700" fill="#175C88">06   模拟硬复位回调顺序</text>
+<text x="72" y="994" font-size="26" font-weight="700" fill="#175C88">.15 → .00 → .01 → .02 → .03</text>
+<text x="72" y="1027" font-size="23" font-weight="700" fill="#193A51">5 条链路复位，3 块健康盘受影响</text>
+<text x="72" y="1056" font-size="21" font-weight="400" fill="#193A51">重新识别 A、B、C、D，设置模式并恢复通知。</text>
+<rect x="672" y="926" width="598" height="148" rx="12" fill="#D4F0E7"/>
+<text x="694" y="959" font-size="21" font-weight="700" fill="#096658">06   模拟硬复位回调顺序</text>
+<text x="694" y="994" font-size="26" font-weight="700" fill="#096658">.01</text>
+<text x="694" y="1027" font-size="23" font-weight="700" fill="#193A51">1 条链路复位，0 块健康盘受复位影响</text>
+<text x="694" y="1056" font-size="21" font-weight="400" fill="#193A51">只重新识别 B、设置模式，恢复通知并复查。</text>
+<text x="340" y="1100" font-size="24" font-weight="700" fill="#466478">↓</text>
+<text x="962" y="1100" font-size="24" font-weight="700" fill="#466478">↓</text>
+<rect x="50" y="1110" width="1220" height="86" rx="12" fill="#ECF4FA"/>
+<rect x="66" y="1124" width="60" height="58" rx="9" fill="#D2E6F3"/>
+<text x="79" y="1162" font-size="26" font-weight="700" fill="#175C88">07</text>
+<text x="150" y="1146" font-size="25" font-weight="700" fill="#102F45">统一收尾，SCSI 退出恢复后重新派发</text>
+<text x="150" y="1178" font-size="21" font-weight="400" fill="#466478">ata_eh_finish() 处理原命令，SCSI 决定重试或报错。健康盘即使免于复位，也要等共享主机重新放行。</text>
+<rect x="50" y="1212" width="1220" height="122" rx="12" fill="#FFF0E7"/>
+<text x="72" y="1248" font-size="24" font-weight="700" fill="#973A22">如果第 05 步局部复位失败：重新冻结，升级为标准恢复</text>
+<text x="72" y="1286" font-size="25" font-weight="700" fill="#973A22">.01 失败 → .15 → .00 → .01 → .02 → .03</text>
+<text x="72" y="1317" font-size="20" font-weight="400" fill="#973A22">模拟中 B 首次硬复位失败，随后标准恢复成功，共 6 次硬复位回调，原命令只完成一次。失败时可能更慢。</text>
+<rect x="50" y="1350" width="1220" height="98" rx="12" fill="#F0F4F7"/>
+<text x="72" y="1386" font-size="23" font-weight="700" fill="#102F45">只开读重试限制：在第 07 步前决定是否耗尽原请求的剩余重试次数</text>
+<text x="72" y="1421" font-size="20" font-weight="400" fill="#466478">同盘 60 秒内再次超时、当前读请求已重试且本轮恢复成功等条件满足时生效。本轮全组复位已经发生。</text>
+<text x="50" y="1494" font-size="20" font-weight="400" fill="#466478">证据范围   /   QEMU + KUnit，模拟四盘。复位回调及设备识别顺序来自日志，SCSI 停发和重启依据源码。</text>
+<text x="50" y="1528" font-size="20" font-weight="400" fill="#466478">每次成功的硬复位尝试均模拟追加一次软复位。未测量实机耗时、DMA、迟到 FIS、阵列掉盘或数据完整性。</text>
+</g></svg>

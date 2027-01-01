@@ -9,6 +9,7 @@
 | [上篇 · 故障分析](01-incident.md) | 从 SCSI 停发到上行和下行复位的完整调用路径、上游设计依据、RAID5 条带写示例和现场取证 |
 | [下篇 · 补丁设计](02-recovery.md) | 同一故障在改动前后的流程对照、重试预算、单盘隔离、局部恢复准入、失败回退和验收用例 |
 | [代码实现与复测](03-implementation.md) | 修改前后 C 代码、补丁顺序、开关、回退、测试命令和硬件适配要求 |
+| [原版与补丁版完整时序](04-timing.md) | [单页图 PDF](04-eh-timing.pdf)、四盘逐链路复位对照、成功与失败回退日志、适用范围；同一测试环境共启动 5 次，20 轮模拟超时 |
 | [PDF 合订本](SATA-PMP-EH.pdf) | 17 页图文分析和设计，含 9 张图、逐页源码索引和实现入口 |
 | [下载离线 HTML](https://raw.githubusercontent.com/Justin-spec-dev/linux-sata-pmp-eh-analysis/main/SATA-PMP-EH.html?download=1) | 本地打开，点击正文上标查源码；附录可直接展开 5 个完整补丁和测试结果 |
 

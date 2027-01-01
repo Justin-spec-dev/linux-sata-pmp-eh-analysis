@@ -1,0 +1,767 @@
+=== baseline | console=ttyS0 ===
+TAP version 14
+1..1
+    # Subtest: pmp-four
+    1..3
+AB begin case=unsupported retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+AB begin case=repeat retries_in=1
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=1/5
+    ok 1 - no_fence
+AB begin case=supported retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 2 - granted
+AB begin case=fail_once retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 3 - fallback
+ok 1 - pmp-four
+
+=== patched-default | console=ttyS0 ===
+TAP version 14
+1..1
+    # Subtest: pmp-four
+    1..3
+AB begin case=unsupported retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+AB begin case=repeat retries_in=1
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=1/5
+    ok 1 - no_fence
+AB begin case=supported retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 2 - granted
+AB begin case=fail_once retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 3 - fallback
+ok 1 - pmp-four
+
+=== retry-only | console=ttyS0 libata.pmp_limit_read_retry=1 ===
+TAP version 14
+1..1
+    # Subtest: pmp-four
+    1..3
+AB begin case=unsupported retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+AB begin case=repeat retries_in=1
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=0
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=5/5
+    ok 1 - no_fence
+AB begin case=supported retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 2 - granted
+AB begin case=fail_once retries_in=0
+AB freeze
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 3 - fallback
+ok 1 - pmp-four
+
+=== local-only | console=ttyS0 libata.pmp_local_read=1 ===
+TAP version 14
+1..1
+    # Subtest: pmp-four
+    1..3
+AB begin case=unsupported retries_in=0
+AB freeze
+AB mock_fence=denied
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+AB begin case=repeat retries_in=1
+AB freeze
+AB mock_fence=denied
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=1/5
+    ok 1 - no_fence
+AB begin case=supported retries_in=0
+AB freeze
+AB mock_fence=granted
+AB thaw
+ata0.01: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB notify=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB ID.01
+AB mode.01
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=1 S=1 reset=0002 IDs=2 completed=1 retries_out=0/5
+    ok 2 - granted
+AB begin case=fail_once retries_in=0
+AB freeze
+AB mock_fence=granted
+AB thaw
+ata0.01: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB notify=0
+ata0.01: hard resetting link
+AB H.01 rc=-5
+ata0.01: reset failed, giving up
+AB freeze
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB H.00 rc=-11
+AB S.00 rc=0
+input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314330e302e, max_idle_ns: 440795325738 ns
+clocksource: Switched to clocksource tsc
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=6 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 3 - fallback
+ok 1 - pmp-four
+
+=== both | console=ttyS0 libata.pmp_limit_read_retry=1 libata.pmp_local_read=1 ===
+TAP version 14
+1..1
+    # Subtest: pmp-four
+    1..3
+AB begin case=unsupported retries_in=0
+AB freeze
+AB mock_fence=denied
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+AB begin case=repeat retries_in=1
+AB freeze
+AB mock_fence=denied
+ata0.00: failed to read SCR 1 (Emask=0x40)
+ata0.01: failed to read SCR 1 (Emask=0x40)
+ata0.02: failed to read SCR 1 (Emask=0x40)
+ata0.03: failed to read SCR 1 (Emask=0x40)
+ata0.01: exception Emask 0x100 SAct 0x0 SErr 0x0 action 0x6 frozen
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB notify=0
+AB H.00 rc=-11
+AB S.00 rc=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=5 S=5 reset=800f IDs=f completed=1 retries_out=1/5
+    ok 1 - no_fence
+AB begin case=supported retries_in=0
+AB freeze
+AB mock_fence=granted
+AB thaw
+ata0.01: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB notify=0
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB ID.01
+AB mode.01
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=1 S=1 reset=0002 IDs=2 completed=1 retries_out=0/5
+    ok 2 - granted
+AB begin case=fail_once retries_in=0
+AB freeze
+AB mock_fence=granted
+AB thaw
+ata0.01: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6
+ata0.01: failed command: READ DMA EXT
+ata0.01: cmd 25/00:01:00:00:00/00:00:00:00:00/a0 tag 7 dma 512 in
+         res 40/00:00:00:00:00/00:00:00:00:00/00 Emask 0x4 (timeout)
+ata0.01: status: { DRDY }
+AB notify=0
+ata0.01: hard resetting link
+AB H.01 rc=-5
+ata0.01: reset failed, giving up
+AB freeze
+AB freeze
+AB H.15 rc=-11
+AB S.15 rc=0
+AB thaw
+AB H.00 rc=-11
+AB S.00 rc=0
+input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input2
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x314442a286c, max_idle_ns: 440795369380 ns
+clocksource: Switched to clocksource tsc
+ata0.01: hard resetting link
+AB H.01 rc=-11
+AB S.01 rc=0
+AB H.02 rc=-11
+AB S.02 rc=0
+AB H.03 rc=-11
+AB S.03 rc=0
+AB ID.00
+AB mode.00
+AB ID.01
+AB mode.01
+AB ID.02
+AB mode.02
+AB ID.03
+AB mode.03
+AB notify=8
+AB QC.01 err=4 retry_flag=1
+ata0: EH complete
+AB end H=6 S=5 reset=800f IDs=f completed=1 retries_out=0/5
+    ok 3 - fallback
+ok 1 - pmp-four
